@@ -9,6 +9,7 @@ interface InputBarProps {
   responseStyle: ResponseStyle;
   isStreaming: boolean;
   lastUserPrompt?: string;
+  focusTrigger?: number;
   onChange: (value: string) => void;
   onSend: () => void;
   onStop: () => void;
@@ -23,6 +24,7 @@ export function InputBar({
   responseStyle,
   isStreaming,
   lastUserPrompt,
+  focusTrigger,
   onChange,
   onSend,
   onStop,
@@ -38,6 +40,15 @@ export function InputBar({
     el.style.height = 'auto';
     el.style.height = `${Math.min(el.scrollHeight, 120)}px`;
   }, [value]);
+
+  useEffect(() => {
+    if (focusTrigger !== undefined && focusTrigger > 0) {
+      // Wait one tick after window show so Windows finishes foreground focus handoff.
+      const id = setTimeout(() => textareaRef.current?.focus(), 20);
+      return () => clearTimeout(id);
+    }
+    return undefined;
+  }, [focusTrigger]);
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>): void => {
     if (e.key === 'Enter' && !e.shiftKey) {

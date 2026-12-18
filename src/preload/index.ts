@@ -19,6 +19,11 @@ const api: PopAIAPI = {
     ipcRenderer.on(IPC_CHANNELS.WINDOW_PINNED_CHANGED, listener);
     return () => ipcRenderer.removeListener(IPC_CHANNELS.WINDOW_PINNED_CHANGED, listener);
   },
+  onWindowShown: (cb) => {
+    const listener = () => cb();
+    ipcRenderer.on(IPC_CHANNELS.WINDOW_SHOWN, listener);
+    return () => ipcRenderer.removeListener(IPC_CHANNELS.WINDOW_SHOWN, listener);
+  },
   resetWindowBounds: () => ipcRenderer.invoke(IPC_CHANNELS.WINDOW_RESET_BOUNDS),
 
   // Shortcut

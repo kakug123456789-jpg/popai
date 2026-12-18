@@ -12,6 +12,7 @@ export const IPC_CHANNELS = {
   WINDOW_PINNED_CHANGED: 'window:pinned-changed',
   WINDOW_RESET_BOUNDS: 'window:reset-bounds',
   WINDOW_RESIZE: 'window:resize',
+  WINDOW_SHOWN: 'window:shown',
 
   // Shortcuts
   SHORTCUT_STATUS: 'shortcut:status',

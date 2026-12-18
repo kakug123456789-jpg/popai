@@ -319,7 +319,7 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
       return settingsManager.get();
     }
     const next = settingsManager.update(partial as Partial<AppSettings>);
-    if (typeof (partial as Partial<AppSettings>).openAtLogin === 'boolean') {
+    if (typeof (partial as Partial<AppSettings>).openAtLogin === 'boolean' && app.isPackaged) {
       try {
         app.setLoginItemSettings({ openAtLogin: next.openAtLogin });
       } catch {

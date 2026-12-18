@@ -169,6 +169,7 @@ export interface PopAIAPI {
   setPinned: (pinned: boolean) => Promise<boolean>;
   getPinned: () => Promise<boolean>;
   onPinnedChanged: (cb: (pinned: boolean) => void) => () => void;
+  onWindowShown: (cb: () => void) => () => void;
   resetWindowBounds: () => Promise<void>;
 
   // Shortcut

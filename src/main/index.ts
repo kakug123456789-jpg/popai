@@ -36,6 +36,20 @@ if (!gotSingleInstanceLock) {
     windowManager = new AssistantWindowManager(settingsManager);
     shortcutManager = new GlobalShortcutManager();
 
+    const withTimeout = <T,>(promise: Promise<T>, ms: number): Promise<T | null> =>
+      new Promise((resolve) => {
+        const timer = setTimeout(() => resolve(null), ms);
+        promise
+          .then((val) => {
+            clearTimeout(timer);
+            resolve(val);
+          })
+          .catch(() => {
+            clearTimeout(timer);
+            resolve(null);
+          });
+      });
+
     const handleGlobalShortcut = async (): Promise<void> => {
       const settings = settingsManager.get();
       const win = windowManager?.getWindow();
@@ -46,29 +60,29 @@ if (!gotSingleInstanceLock) {
         return;
       }
 
-      // Otherwise attempt selected-text capture BEFORE showing PopAI (keeps source app focused).
-      let capturedItems = [] as Awaited<ReturnType<typeof contextManager.captureSelectionAsContext>>['contextItem'][];
-      let notice: string | undefined;
+      // Attempt selected-text capture BEFORE showing PopAI so the active app keeps focus,
+      // but cap latency strictly so PopAI ALWAYS pops up immediately even with nothing selected.
+      let capturedItem: Awaited<
+        ReturnType<typeof contextManager.captureSelectionAsContext>
+      >['contextItem'] = null;
 
       if (settings.autoCaptureSelection) {
-        const { result, contextItem } = await contextManager.captureSelectionAsContext(
-          settings.restoreClipboard
+        const capture = await withTimeout(
+          contextManager.captureSelectionAsContext(settings.restoreClipboard),
+          750
         );
-        if (contextItem) {
-          capturedItems = [contextItem];
-        } else if (result.message) {
-          notice = result.message;
+        if (capture?.contextItem) {
+          capturedItem = capture.contextItem;
         }
       }
 
+      // Always pop up and focus the input bar — even when nothing was selected.
       const targetWin = windowManager?.showNearCursor(true);
-      const validItems = capturedItems.filter((item): item is NonNullable<typeof item> => Boolean(item));
-      if (targetWin && (validItems.length > 0 || notice)) {
+      if (targetWin && capturedItem) {
         const send = (): void => {
           if (!targetWin.isDestroyed()) {
             targetWin.webContents.send(IPC_CHANNELS.CONTEXT_UPDATED, {
-              items: validItems,
-              notice
+              items: [capturedItem]
             });
           }
         };
@@ -90,12 +104,28 @@ if (!gotSingleInstanceLock) {
       onShortcutTrigger: handleGlobalShortcut
     });
 
-    const shortcutStatus = shortcutManager.register(
-      settingsManager.get().shortcut,
-      handleGlobalShortcut
-    );
+    const primaryShortcut = settingsManager.get().shortcut;
+    let shortcutStatus = shortcutManager.register(primaryShortcut, handleGlobalShortcut);
+    if (!shortcutStatus.registered && primaryShortcut !== 'CommandOrControl+Alt+Space') {
+      console.warn('[PopAI][Shortcut]', shortcutStatus.error);
+      const fallback = shortcutManager.register('CommandOrControl+Alt+Space', handleGlobalShortcut);
+      if (fallback.registered) {
+        console.info('[PopAI][Shortcut] Registered fallback shortcut: CommandOrControl+Alt+Space');
+        settingsManager.update({ shortcut: fallback.accelerator });
+        shortcutStatus = fallback;
+      }
+    }
     if (!shortcutStatus.registered) {
       console.warn('[PopAI][Shortcut]', shortcutStatus.error);
+    }
+
+    // Apply login autostart ONLY for packaged builds so dev mode never launches bare electron.exe.
+    if (app.isPackaged) {
+      try {
+        app.setLoginItemSettings({ openAtLogin: settingsManager.get().openAtLogin });
+      } catch {
+        // Ignore on unsupported environments.
+      }
     }
 
     windowManager.create();

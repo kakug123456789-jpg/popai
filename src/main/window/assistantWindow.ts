@@ -1,4 +1,4 @@
-import { BrowserWindow, screen, shell } from 'electron';
+import { app, BrowserWindow, screen, shell } from 'electron';
 import { join } from 'path';
 import { APP_NAME, WINDOW_LIMITS } from '@shared/constants/defaults';
 import { IPC_CHANNELS } from '@shared/constants/ipc';
@@ -213,10 +213,28 @@ export class AssistantWindowManager {
       win.restore();
     }
     win.show();
+    win.moveTop();
     win.focus();
+    app.focus({ steal: true });
 
     if (this.settingsManager.get().pinned) {
       win.setAlwaysOnTop(true, 'floating');
+    } else {
+      // Briefly elevate then drop so Windows always brings PopAI to the front even when unpinned.
+      win.setAlwaysOnTop(true, 'floating');
+      win.setAlwaysOnTop(false);
+    }
+
+    if (!win.webContents.isDestroyed()) {
+      if (win.webContents.isLoading()) {
+        win.webContents.once('did-finish-load', () => {
+          if (!win.isDestroyed()) {
+            win.webContents.send(IPC_CHANNELS.WINDOW_SHOWN);
+          }
+        });
+      } else {
+        win.webContents.send(IPC_CHANNELS.WINDOW_SHOWN);
+      }
     }
 
     return win;

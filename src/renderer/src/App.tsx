@@ -60,6 +60,7 @@ export function App(): React.JSX.Element {
   const [ocrRunningId, setOcrRunningId] = useState<string | null>(null);
 
   const [input, setInput] = useState('');
+  const [focusTrigger, setFocusTrigger] = useState(1);
   const [activeRequestId, setActiveRequestId] = useState<string | null>(null);
 
   const [showSettings, setShowSettings] = useState(false);
@@ -252,6 +253,7 @@ export function App(): React.JSX.Element {
     void init();
 
     const unsubPin = window.popai.onPinnedChanged((p) => setPinned(p));
+    const unsubShown = window.popai.onWindowShown(() => setFocusTrigger((n) => n + 1));
     const unsubCtx = window.popai.onContextUpdated(({ items, notice }) => {
       if (items.length > 0) {
         setContexts((prev) => {
@@ -306,6 +308,7 @@ export function App(): React.JSX.Element {
 
     return () => {
       unsubPin();
+      unsubShown();
       unsubCtx();
       unsubStream();
     };
@@ -710,6 +713,7 @@ export function App(): React.JSX.Element {
         responseStyle={settings.responseStyle}
         isStreaming={Boolean(activeRequestId)}
         lastUserPrompt={lastUserPrompt}
+        focusTrigger={focusTrigger}
         onChange={setInput}
         onSend={handleSend}
         onStop={handleStop}

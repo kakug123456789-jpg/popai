@@ -38,7 +38,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   autoCaptureSelection: true,
   restoreClipboard: true,
   showContextPreview: true,
-  openAtLogin: false,
+  openAtLogin: true,
   pinned: true,
   windowWidthRatio: WINDOW_LIMITS.DEFAULT_WIDTH_RATIO,
   windowHeightRatio: WINDOW_LIMITS.DEFAULT_HEIGHT_RATIO,

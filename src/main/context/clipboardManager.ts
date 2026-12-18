@@ -65,8 +65,9 @@ export class ClipboardManager {
 
       await sendWindowsCopyShortcut();
 
-      // Poll up to ~450ms for target app to populate the clipboard.
-      const copied = await waitForClipboardChange(sentinel, 450, 30);
+      // Poll up to 220ms for target app to populate the clipboard so empty
+      // shortcut presses pop PopAI up quickly instead of stalling.
+      const copied = await waitForClipboardChange(sentinel, 220, 20);
 
       if (copied && copied !== sentinel && copied.trim().length > 0) {
         return {
@@ -142,7 +143,7 @@ function sendWindowsCopyShortcut(): Promise<void> {
     execFile(
       'powershell.exe',
       ['-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-Command', psScript],
-      { timeout: 2500, windowsHide: true },
+      { timeout: 900, windowsHide: true },
       (error) => {
         if (error) {
           reject(error);
