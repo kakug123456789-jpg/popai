@@ -16,7 +16,11 @@ Summon PopAI from anywhere with **`Ctrl + Shift + Space`** to explain selected t
 - **OpenRouter Integration**: Unified AI provider interface, live model discovery (`/api/v1/models`), free/vision filters, Server-Sent Events (SSE) streaming, abort/stop, and clear error handling (`401`, `402`, `404`, `429`, network failures).
 - **Secure Credential Storage**: API keys are encrypted with Electron `safeStorage` (Windows DPAPI) strictly in the Main process and never sent to the renderer.
 - **Persistent Chat History**: Local SQLite database powered by `sql.js` (zero C++ build tools required) with token-budgeted history trimming.
-- **Quick Actions**: *Explain simply*, *Explain technically*, *Summarize*, *Debug*, *Translate*, *Give examples*.
+- **Smart Context Classification**: Automatically detects code (with language hints), error/stack traces, math equations, and prose — surfacing tailored quick actions, follow-up prompts, and enriching the AI prompt locally at zero cost.
+- **Vision Model Guardrail**: Warns when a screenshot is attached to a text-only model with one-click **Run OCR** or **Switch to Vision model**.
+- **Response Style Modes**: Switch between **Concise**, **Balanced**, **Detailed**, and **Tutor** (beginner-friendly first, then technical) right from the input bar.
+- **Zero-Mouse Shortcuts**: `Ctrl+K` (Model picker), `Ctrl+N` (New chat), `Ctrl+H` (History), `Ctrl+,` (Settings), `↑` (Recall last prompt), `Esc` (Close / Stop / Hide).
+- **Quick Actions & Copy Code**: Context-aware action pills, one-click clipboard context attach, per-block code copy buttons, and one-click error recovery (*Switch model* / *Open Settings*).
 - **Privacy First**: No background screen monitoring, no silent captures, explicit preview before sending, and raw screenshot blobs are never stored in SQLite.
 
 ---

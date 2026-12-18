@@ -1,6 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { KeyRound, Sparkles } from 'lucide-react';
-import { APP_NAME, APP_TAGLINE, DEFAULT_SETTINGS } from '@shared/constants/defaults';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Eye, KeyRound, ScanText, Sparkles } from 'lucide-react';
+import {
+  APP_NAME,
+  APP_TAGLINE,
+  DEFAULT_SETTINGS,
+  RESPONSE_STYLE_INSTRUCTIONS
+} from '@shared/constants/defaults';
 import type {
   AIModel,
   AIProviderId,
@@ -11,8 +16,14 @@ import type {
   Conversation,
   CredentialStatus,
   QuickAction,
+  ResponseStyle,
   ShortcutStatus
 } from '@shared/types';
+import {
+  ACTIONS_BY_KIND,
+  FOLLOW_UP_SUGGESTIONS,
+  classifyContextText
+} from '@shared/utils/contextClassifier';
 import { CaptureMenu } from './components/CaptureMenu';
 import { ChatMessageItem } from './components/ChatMessageItem';
 import { ContextPreview } from './components/ContextPreview';
@@ -22,6 +33,8 @@ import { InputBar } from './components/InputBar';
 import { ModelPicker } from './components/ModelPicker';
 import { QuickActions } from './components/QuickActions';
 import { SettingsModal } from './components/SettingsModal';
+
+const STYLE_ORDER: ResponseStyle[] = ['concise', 'balanced', 'detailed', 'tutor'];
 
 function makeId(): string {
   return crypto.randomUUID();
@@ -52,6 +65,7 @@ export function App(): React.JSX.Element {
   const [showSettings, setShowSettings] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
   const [showModelPicker, setShowModelPicker] = useState(false);
+  const [modelPickerVisionOnly, setModelPickerVisionOnly] = useState(false);
   const [showCaptureMenu, setShowCaptureMenu] = useState(false);
 
   const chatEndRef = useRef<HTMLDivElement | null>(null);
@@ -61,6 +75,57 @@ export function App(): React.JSX.Element {
 
   activeConvIdRef.current = activeConvId;
   settingsRef.current = settings;
+
+  // Classify active context locally so quick actions and follow-up chips stay relevant.
+  const activeContextKind = useMemo(() => {
+    const primaryText = contexts.find((c) => c.text?.trim())?.text ??
+      contexts.find((c) => c.ocrText?.trim())?.ocrText ??
+      '';
+    return classifyContextText(primaryText).kind;
+  }, [contexts]);
+
+  const smartActions = useMemo(
+    () => (contexts.length > 0 ? ACTIONS_BY_KIND[activeContextKind] : ACTIONS_BY_KIND.prose),
+    [contexts.length, activeContextKind]
+  );
+
+  const followUps = useMemo(
+    () => FOLLOW_UP_SUGGESTIONS[activeContextKind],
+    [activeContextKind]
+  );
+
+  const lastUserPrompt = useMemo(() => {
+    for (let i = messages.length - 1; i >= 0; i--) {
+      if (messages[i].role === 'user') return messages[i].content;
+    }
+    return undefined;
+  }, [messages]);
+
+  // Vision guardrail: warn if screenshot is attached while active model is text-only.
+  const imageContextWithoutOcr = useMemo(
+    () => contexts.find((c) => Boolean(c.imageDataUrl) && !c.ocrText),
+    [contexts]
+  );
+
+  const hasImageContext = useMemo(
+    () => contexts.some((c) => Boolean(c.imageDataUrl)),
+    [contexts]
+  );
+
+  const activeModelMeta = useMemo(
+    () => models.find((m) => m.id === settings.defaultModel),
+    [models, settings.defaultModel]
+  );
+
+  const showVisionWarning =
+    hasImageContext && activeModelMeta !== undefined && !activeModelMeta.supportsVision;
+
+  const lastMessageFinishedAssistant =
+    messages.length > 0 &&
+    messages[messages.length - 1].role === 'assistant' &&
+    !messages[messages.length - 1].isStreaming &&
+    !messages[messages.length - 1].error &&
+    Boolean(messages[messages.length - 1].content);
 
   // Apply theme to root element
   useEffect(() => {
@@ -89,6 +154,81 @@ export function App(): React.JSX.Element {
     setConversations(list);
   }, []);
 
+  const openModelPicker = useCallback(
+    (visionOnly = false) => {
+      setModelPickerVisionOnly(visionOnly);
+      setShowModelPicker(true);
+      if (models.length === 0) {
+        void refreshModels(settingsRef.current.provider);
+      }
+    },
+    [models.length, refreshModels]
+  );
+
+  const handleNewChat = useCallback((): void => {
+    if (activeRequestId) {
+      void window.popai.abortChat(activeRequestId);
+      setActiveRequestId(null);
+      streamingMsgIdRef.current = null;
+    }
+    setActiveConvId(null);
+    setMessages([]);
+    setContextNotice(null);
+  }, [activeRequestId]);
+
+  // In-app keyboard shortcuts for zero-mouse workflow
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent): void => {
+      const mod = e.ctrlKey || e.metaKey;
+      if (mod && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        openModelPicker(false);
+        return;
+      }
+      if (mod && e.key.toLowerCase() === 'n') {
+        e.preventDefault();
+        handleNewChat();
+        return;
+      }
+      if (mod && e.key.toLowerCase() === 'h') {
+        e.preventDefault();
+        setShowHistory((v) => !v);
+        return;
+      }
+      if (mod && e.key === ',') {
+        e.preventDefault();
+        setShowSettings((v) => !v);
+        return;
+      }
+      if (e.key === 'Escape') {
+        if (showModelPicker) {
+          setShowModelPicker(false);
+        } else if (showCaptureMenu) {
+          setShowCaptureMenu(false);
+        } else if (showSettings) {
+          setShowSettings(false);
+        } else if (showHistory) {
+          setShowHistory(false);
+        } else if (activeRequestId) {
+          void window.popai.abortChat(activeRequestId);
+        } else {
+          void window.popai.hideWindow();
+        }
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [
+    showModelPicker,
+    showCaptureMenu,
+    showSettings,
+    showHistory,
+    activeRequestId,
+    handleNewChat,
+    openModelPicker
+  ]);
+
   // Boot sequence
   useEffect(() => {
     const init = async (): Promise<void> => {
@@ -115,7 +255,6 @@ export function App(): React.JSX.Element {
     const unsubCtx = window.popai.onContextUpdated(({ items, notice }) => {
       if (items.length > 0) {
         setContexts((prev) => {
-          // Replace older automatic selections cleanly so context stays relevant.
           const withoutPrevSelection = prev.filter((c) => c.type !== 'selection');
           return [...items, ...withoutPrevSelection];
         });
@@ -177,15 +316,10 @@ export function App(): React.JSX.Element {
     setSettings(next);
   };
 
-  const handleNewChat = (): void => {
-    if (activeRequestId) {
-      void window.popai.abortChat(activeRequestId);
-      setActiveRequestId(null);
-      streamingMsgIdRef.current = null;
-    }
-    setActiveConvId(null);
-    setMessages([]);
-    setContextNotice(null);
+  const handleCycleResponseStyle = (): void => {
+    const idx = STYLE_ORDER.indexOf(settings.responseStyle);
+    const nextStyle = STYLE_ORDER[(idx + 1) % STYLE_ORDER.length];
+    void handleUpdateSettings({ responseStyle: nextStyle });
   };
 
   const handleSelectConversation = async (id: string): Promise<void> => {
@@ -266,6 +400,12 @@ export function App(): React.JSX.Element {
     streamingMsgIdRef.current = assistantMsg.id;
     setActiveRequestId(requestId);
 
+    const styleInstruction =
+      RESPONSE_STYLE_INSTRUCTIONS[settings.responseStyle]?.prompt ?? '';
+    const composedSystemPrompt = styleInstruction
+      ? `${settings.systemPrompt.trim()}\n\nResponse style: ${styleInstruction}`
+      : settings.systemPrompt;
+
     const result = await window.popai.sendChat({
       requestId,
       conversationId: convId,
@@ -278,7 +418,7 @@ export function App(): React.JSX.Element {
       })),
       temperature: settings.temperature,
       maxTokens: settings.maxTokens,
-      systemPrompt: settings.systemPrompt,
+      systemPrompt: composedSystemPrompt,
       maxHistoryMessages: settings.maxConversationMessagesInPrompt
     });
 
@@ -323,6 +463,23 @@ export function App(): React.JSX.Element {
     if (!res.success && res.message) {
       setContextNotice(res.message);
     }
+  };
+
+  const handlePasteFromClipboard = async (): Promise<void> => {
+    const text = await window.popai.readClipboardText();
+    if (!text.trim()) {
+      setContextNotice('Your clipboard is empty or does not contain text.');
+      return;
+    }
+    const item: ContextItem = {
+      id: makeId(),
+      type: 'clipboard',
+      label: 'Clipboard text',
+      text: text.trim(),
+      capturedAt: Date.now()
+    };
+    setContexts((prev) => [item, ...prev]);
+    setContextNotice(null);
   };
 
   const handleCaptureScreen = async (): Promise<void> => {
@@ -407,6 +564,7 @@ export function App(): React.JSX.Element {
           onClearAll={() => setContexts([])}
           onRunOcr={(item) => void handleRunOcr(item)}
           onAddManualContext={handleAddManualContext}
+          onPasteFromClipboard={() => void handlePasteFromClipboard()}
           onDismissNotice={() => setContextNotice(null)}
         />
       )}
@@ -460,33 +618,104 @@ export function App(): React.JSX.Element {
             )}
           </div>
         ) : (
-          messages.map((msg, idx) => (
-            <ChatMessageItem
-              key={msg.id}
-              message={msg}
-              canRegenerate={msg.role === 'assistant' && idx === messages.length - 1}
-              onCopy={(text) => void window.popai.writeClipboardText(text)}
-              onRegenerate={handleRegenerate}
-            />
-          ))
+          <>
+            {messages.map((msg, idx) => (
+              <ChatMessageItem
+                key={msg.id}
+                message={msg}
+                canRegenerate={msg.role === 'assistant' && idx === messages.length - 1}
+                onCopy={(text) => void window.popai.writeClipboardText(text)}
+                onRegenerate={handleRegenerate}
+                onSwitchModel={() => openModelPicker(false)}
+                onOpenSettings={() => setShowSettings(true)}
+              />
+            ))}
+
+            {lastMessageFinishedAssistant && !activeRequestId && (
+              <div className="flex flex-wrap gap-1.5 pt-0.5 animate-fade-in">
+                {followUps.map((prompt) => (
+                  <button
+                    key={prompt}
+                    type="button"
+                    onClick={() => void sendMessageText(prompt, contexts)}
+                    className="px-2 py-0.5 rounded-full text-[10px] transition-colors cursor-pointer"
+                    style={{
+                      background: 'transparent',
+                      color: 'var(--text-muted)',
+                      border: '1px dashed var(--border-strong)'
+                    }}
+                    onMouseEnter={(e) => {
+                      e.currentTarget.style.color = 'var(--accent)';
+                      e.currentTarget.style.borderColor = 'var(--accent)';
+                    }}
+                    onMouseLeave={(e) => {
+                      e.currentTarget.style.color = 'var(--text-muted)';
+                      e.currentTarget.style.borderColor = 'var(--border-strong)';
+                    }}
+                  >
+                    ↳ {prompt}
+                  </button>
+                ))}
+              </div>
+            )}
+          </>
         )}
         <div ref={chatEndRef} />
       </main>
 
-      <QuickActions disabled={Boolean(activeRequestId)} onSelect={handleQuickAction} />
+      {/* Vision Model Guardrail */}
+      {showVisionWarning && (
+        <div
+          className="mx-2.5 mb-1 px-2.5 py-1.5 rounded-lg flex items-center justify-between gap-2 text-[10.5px] shrink-0 animate-fade-in"
+          style={{
+            background: 'rgba(251, 191, 36, 0.1)',
+            border: '1px solid rgba(251, 191, 36, 0.25)',
+            color: 'var(--warning)'
+          }}
+        >
+          <span className="truncate">Active model is text-only.</span>
+          <div className="flex items-center gap-1.5 shrink-0">
+            {imageContextWithoutOcr && (
+              <button
+                type="button"
+                onClick={() => void handleRunOcr(imageContextWithoutOcr)}
+                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-white/10 hover:bg-white/15 cursor-pointer"
+              >
+                <ScanText size={10} />
+                OCR
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => openModelPicker(true)}
+              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-white cursor-pointer"
+              style={{ background: 'var(--accent)' }}
+            >
+              <Eye size={10} />
+              Vision model
+            </button>
+          </div>
+        </div>
+      )}
+
+      <QuickActions
+        actions={smartActions}
+        disabled={Boolean(activeRequestId)}
+        onSelect={handleQuickAction}
+      />
 
       <InputBar
         value={input}
         modelLabel={settings.defaultModel}
+        responseStyle={settings.responseStyle}
         isStreaming={Boolean(activeRequestId)}
+        lastUserPrompt={lastUserPrompt}
         onChange={setInput}
         onSend={handleSend}
         onStop={handleStop}
         onOpenCapture={() => setShowCaptureMenu(true)}
-        onOpenModelPicker={() => {
-          setShowModelPicker(true);
-          if (models.length === 0) void refreshModels(settings.provider);
-        }}
+        onOpenModelPicker={() => openModelPicker(false)}
+        onCycleResponseStyle={handleCycleResponseStyle}
       />
 
       {showModelPicker && (
@@ -495,6 +724,7 @@ export function App(): React.JSX.Element {
           selectedModel={settings.defaultModel}
           loading={modelsLoading}
           error={modelsError}
+          initialVisionOnly={modelPickerVisionOnly}
           onRefresh={() => void refreshModels(settings.provider)}
           onSelect={(modelId) => void handleUpdateSettings({ defaultModel: modelId })}
           onClose={() => setShowModelPicker(false)}

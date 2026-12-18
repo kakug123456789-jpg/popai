@@ -17,6 +17,13 @@ export class SettingsManager {
     const merged: AppSettings = { ...DEFAULT_SETTINGS, ...raw };
 
     merged.theme = merged.theme === 'light' ? 'light' : 'dark';
+    merged.responseStyle =
+      merged.responseStyle === 'concise' ||
+      merged.responseStyle === 'balanced' ||
+      merged.responseStyle === 'detailed' ||
+      merged.responseStyle === 'tutor'
+        ? merged.responseStyle
+        : DEFAULT_SETTINGS.responseStyle;
     merged.provider =
       merged.provider === 'gemini' || merged.provider === 'groq' ? merged.provider : 'openrouter';
     merged.temperature = clamp(Number(merged.temperature) || DEFAULT_SETTINGS.temperature, 0, 2);

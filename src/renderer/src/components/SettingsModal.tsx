@@ -12,11 +12,13 @@ import {
   X,
   XCircle
 } from 'lucide-react';
+import { RESPONSE_STYLE_INSTRUCTIONS } from '@shared/constants/defaults';
 import type {
   AIProviderId,
   AppSettings,
   ConnectionStatus,
   CredentialStatus,
+  ResponseStyle,
   ShortcutStatus
 } from '@shared/types';
 
@@ -296,6 +298,39 @@ export function SettingsModal({
               )}
             </Section>
 
+            <Section title="Response Style">
+              <div className="grid grid-cols-2 gap-1.5">
+                {(Object.keys(RESPONSE_STYLE_INSTRUCTIONS) as ResponseStyle[]).map((styleKey) => {
+                  const info = RESPONSE_STYLE_INSTRUCTIONS[styleKey];
+                  const active = settings.responseStyle === styleKey;
+                  return (
+                    <button
+                      key={styleKey}
+                      type="button"
+                      onClick={() => void onUpdateSettings({ responseStyle: styleKey })}
+                      className="text-left px-2 py-1.5 rounded-lg cursor-pointer transition-colors"
+                      style={{
+                        background: active ? 'var(--accent-soft)' : 'var(--bg-elevated)',
+                        border: active
+                          ? '1px solid var(--accent)'
+                          : '1px solid var(--border-subtle)'
+                      }}
+                    >
+                      <div
+                        className="text-[11px] font-medium"
+                        style={{ color: active ? 'var(--accent)' : 'var(--text-primary)' }}
+                      >
+                        {info.label}
+                      </div>
+                      <div className="text-[9.5px]" style={{ color: 'var(--text-muted)' }}>
+                        {info.description}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </Section>
+
             <Section title="Generation Parameters">
               <div className="flex flex-col gap-2">
                 <label className="flex items-center justify-between text-[11.5px]">
@@ -412,6 +447,17 @@ export function SettingsModal({
                 checked={settings.openAtLogin}
                 onChange={(v) => void onUpdateSettings({ openAtLogin: v })}
               />
+            </Section>
+
+            <Section title="In-App Shortcuts">
+              <div className="grid grid-cols-2 gap-y-1 text-[10.5px]" style={{ color: 'var(--text-secondary)' }}>
+                <span><kbd className="font-mono">Ctrl+K</kbd> Model picker</span>
+                <span><kbd className="font-mono">Ctrl+N</kbd> New chat</span>
+                <span><kbd className="font-mono">Ctrl+H</kbd> Chat history</span>
+                <span><kbd className="font-mono">Ctrl+,</kbd> Settings</span>
+                <span><kbd className="font-mono">↑</kbd> Recall last prompt</span>
+                <span><kbd className="font-mono">Esc</kbd> Close / Stop / Hide</span>
+              </div>
             </Section>
           </>
         )}

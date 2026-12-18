@@ -1,4 +1,4 @@
-import type { AppSettings, QuickAction } from '@shared/types';
+import type { AppSettings, QuickAction, ResponseStyle } from '@shared/types';
 
 export const APP_NAME = 'PopAI';
 export const APP_TAGLINE = 'Your AI. Everywhere. Instantly.';
@@ -34,6 +34,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   maxTokens: 1536,
   systemPrompt:
     'You are PopAI, a concise, accurate, context-aware desktop AI assistant. Explain concepts clearly using well-structured Markdown and code blocks when helpful. Ground your answer in any provided context (selected text, OCR text, or screenshot).',
+  responseStyle: 'tutor',
   autoCaptureSelection: true,
   restoreClipboard: true,
   showContextPreview: true,
@@ -43,6 +44,33 @@ export const DEFAULT_SETTINGS: AppSettings = {
   windowHeightRatio: WINDOW_LIMITS.DEFAULT_HEIGHT_RATIO,
   saveConversationHistory: true,
   maxConversationMessagesInPrompt: MAX_HISTORY_MESSAGES
+};
+
+export const RESPONSE_STYLE_INSTRUCTIONS: Record<
+  ResponseStyle,
+  { label: string; description: string; prompt: string }
+> = {
+  concise: {
+    label: 'Concise',
+    description: 'Short, direct answers',
+    prompt: 'Keep answers tight, scannable, and direct. Skip unnecessary filler.'
+  },
+  balanced: {
+    label: 'Balanced',
+    description: 'Clear with key context',
+    prompt: 'Give clear, well-structured answers balancing brevity with helpful detail.'
+  },
+  detailed: {
+    label: 'Detailed',
+    description: 'Deep technical breakdown',
+    prompt: 'Provide thorough, technical explanations including trade-offs, edge cases, and examples.'
+  },
+  tutor: {
+    label: 'Tutor',
+    description: 'Simple first, then technical',
+    prompt:
+      'Act as a supportive technical mentor: explain intuition in beginner-friendly language first, then give the precise technical explanation, key takeaway, and concrete code or example.'
+  }
 };
 
 export const QUICK_ACTIONS: QuickAction[] = [

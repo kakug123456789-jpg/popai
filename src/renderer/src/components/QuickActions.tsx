@@ -2,14 +2,19 @@ import { QUICK_ACTIONS } from '@shared/constants/defaults';
 import type { QuickAction } from '@shared/types';
 
 interface QuickActionsProps {
+  actions?: QuickAction[];
   disabled: boolean;
   onSelect: (action: QuickAction) => void;
 }
 
-export function QuickActions({ disabled, onSelect }: QuickActionsProps): React.JSX.Element {
+export function QuickActions({
+  actions = QUICK_ACTIONS,
+  disabled,
+  onSelect
+}: QuickActionsProps): React.JSX.Element {
   return (
     <div className="flex items-center gap-1.5 overflow-x-auto px-3 py-1.5 shrink-0 no-scrollbar">
-      {QUICK_ACTIONS.map((action) => (
+      {actions.map((action) => (
         <button
           key={action.id}
           type="button"

@@ -2,6 +2,7 @@ import { useState } from 'react';
 import {
   ChevronDown,
   ChevronUp,
+  Clipboard,
   ClipboardPaste,
   FileText,
   Image as ImageIcon,
@@ -10,6 +11,7 @@ import {
   X
 } from 'lucide-react';
 import type { ContextItem } from '@shared/types';
+import { classifyContextText } from '@shared/utils/contextClassifier';
 
 interface ContextPreviewProps {
   items: ContextItem[];
@@ -19,6 +21,7 @@ interface ContextPreviewProps {
   onClearAll: () => void;
   onRunOcr: (item: ContextItem) => void;
   onAddManualContext: (text: string) => void;
+  onPasteFromClipboard?: () => void;
   onDismissNotice: () => void;
 }
 
@@ -30,6 +33,7 @@ export function ContextPreview({
   onClearAll,
   onRunOcr,
   onAddManualContext,
+  onPasteFromClipboard,
   onDismissNotice
 }: ContextPreviewProps): React.JSX.Element {
   const [expanded, setExpanded] = useState(true);
@@ -55,15 +59,29 @@ export function ContextPreview({
         }}
       >
         <span>No context attached</span>
-        <button
-          type="button"
-          onClick={() => setAddingManual(true)}
-          className="flex items-center gap-1 hover:underline cursor-pointer"
-          style={{ color: 'var(--text-secondary)' }}
-        >
-          <ClipboardPaste size={11} />
-          Add context
-        </button>
+        <div className="flex items-center gap-2.5">
+          {onPasteFromClipboard && (
+            <button
+              type="button"
+              onClick={onPasteFromClipboard}
+              className="flex items-center gap-1 hover:underline cursor-pointer"
+              style={{ color: 'var(--text-secondary)' }}
+              title="Attach current clipboard text as context"
+            >
+              <Clipboard size={11} />
+              Clipboard
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => setAddingManual(true)}
+            className="flex items-center gap-1 hover:underline cursor-pointer"
+            style={{ color: 'var(--text-secondary)' }}
+          >
+            <ClipboardPaste size={11} />
+            Add
+          </button>
+        </div>
       </div>
     );
   }
@@ -107,11 +125,19 @@ export function ContextPreview({
               style={{ color: 'var(--text-secondary)' }}
             >
               {expanded ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
-              <span>
-                Context ({items.length})
-              </span>
+              <span>Context ({items.length})</span>
             </button>
             <div className="flex items-center gap-2">
+              {onPasteFromClipboard && (
+                <button
+                  type="button"
+                  onClick={onPasteFromClipboard}
+                  className="hover:underline cursor-pointer"
+                  style={{ color: 'var(--text-muted)' }}
+                >
+                  Clipboard
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => setAddingManual((v) => !v)}
@@ -136,6 +162,16 @@ export function ContextPreview({
               {items.map((item) => {
                 const isImage = Boolean(item.imageDataUrl);
                 const isOcrBusy = ocrRunningId === item.id;
+                const detected = item.text ? classifyContextText(item.text) : null;
+                const badgeColor =
+                  detected?.kind === 'error'
+                    ? 'var(--danger)'
+                    : detected?.kind === 'code'
+                      ? 'var(--accent)'
+                      : detected?.kind === 'math'
+                        ? 'var(--success)'
+                        : 'var(--text-muted)';
+
                 return (
                   <div
                     key={item.id}
@@ -148,9 +184,17 @@ export function ContextPreview({
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex items-center gap-1.5 min-w-0">
                         {isImage ? (
-                          <ImageIcon size={12} style={{ color: 'var(--accent)' }} className="shrink-0" />
+                          <ImageIcon
+                            size={12}
+                            style={{ color: 'var(--accent)' }}
+                            className="shrink-0"
+                          />
                         ) : (
-                          <FileText size={12} style={{ color: 'var(--accent)' }} className="shrink-0" />
+                          <FileText
+                            size={12}
+                            style={{ color: badgeColor }}
+                            className="shrink-0"
+                          />
                         )}
                         <span
                           className="text-[11px] font-medium truncate"
@@ -158,6 +202,18 @@ export function ContextPreview({
                         >
                           {item.label}
                         </span>
+                        {detected && detected.kind !== 'prose' && (
+                          <span
+                            className="text-[9.5px] px-1.5 py-0.2 rounded font-medium shrink-0"
+                            style={{
+                              background: 'var(--bg-surface)',
+                              border: '1px solid var(--border-subtle)',
+                              color: badgeColor
+                            }}
+                          >
+                            {detected.label}
+                          </span>
+                        )}
                         {item.note && (
                           <span
                             className="text-[10px] truncate"

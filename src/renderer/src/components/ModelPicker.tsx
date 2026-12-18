@@ -7,6 +7,7 @@ interface ModelPickerProps {
   selectedModel: string;
   loading: boolean;
   error: string | null;
+  initialVisionOnly?: boolean;
   onRefresh: () => void;
   onSelect: (modelId: string) => void;
   onClose: () => void;
@@ -17,13 +18,14 @@ export function ModelPicker({
   selectedModel,
   loading,
   error,
+  initialVisionOnly = false,
   onRefresh,
   onSelect,
   onClose
 }: ModelPickerProps): React.JSX.Element {
   const [query, setQuery] = useState('');
   const [freeOnly, setFreeOnly] = useState(true);
-  const [visionOnly, setVisionOnly] = useState(false);
+  const [visionOnly, setVisionOnly] = useState(initialVisionOnly);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();

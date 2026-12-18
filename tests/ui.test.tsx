@@ -1,5 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
+import { ChatMessageItem } from '../src/renderer/src/components/ChatMessageItem';
 import { ContextPreview } from '../src/renderer/src/components/ContextPreview';
 import { QuickActions } from '../src/renderer/src/components/QuickActions';
 
@@ -68,5 +69,80 @@ describe('ContextPreview', () => {
 
     fireEvent.click(screen.getByText('OCR'));
     expect(onRunOcr).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows detected code language badge and clipboard attach action', () => {
+    const onPaste = vi.fn();
+    render(
+      <ContextPreview
+        items={[
+          {
+            id: 'c2',
+            type: 'selection',
+            label: 'Selected text',
+            text: 'def greet(name):\n    return name',
+            capturedAt: Date.now()
+          }
+        ]}
+        notice={null}
+        ocrRunningId={null}
+        onRemove={vi.fn()}
+        onClearAll={vi.fn()}
+        onRunOcr={vi.fn()}
+        onAddManualContext={vi.fn()}
+        onPasteFromClipboard={onPaste}
+        onDismissNotice={vi.fn()}
+      />
+    );
+
+    expect(screen.getByText('Python')).toBeInTheDocument();
+    fireEvent.click(screen.getByText('Clipboard'));
+    expect(onPaste).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('ChatMessageItem', () => {
+  it('renders copy button for fenced code blocks and copies raw code', () => {
+    const onCopy = vi.fn();
+    render(
+      <ChatMessageItem
+        message={{
+          id: 'm1',
+          conversationId: 'conv1',
+          role: 'assistant',
+          content: '```js\nconsole.log("hi");\n```',
+          createdAt: Date.now()
+        }}
+        canRegenerate={false}
+        onCopy={onCopy}
+        onRegenerate={vi.fn()}
+      />
+    );
+
+    fireEvent.click(screen.getByLabelText('Copy code block'));
+    expect(onCopy).toHaveBeenCalledWith('console.log("hi");');
+  });
+
+  it('offers one-click Switch model recovery on rate-limit errors', () => {
+    const onSwitchModel = vi.fn();
+    render(
+      <ChatMessageItem
+        message={{
+          id: 'm2',
+          conversationId: 'conv1',
+          role: 'assistant',
+          content: '',
+          error: 'Rate limit reached. Wait a moment or switch to another model.',
+          createdAt: Date.now()
+        }}
+        canRegenerate={true}
+        onCopy={vi.fn()}
+        onRegenerate={vi.fn()}
+        onSwitchModel={onSwitchModel}
+      />
+    );
+
+    fireEvent.click(screen.getByText('Switch model'));
+    expect(onSwitchModel).toHaveBeenCalledTimes(1);
   });
 });

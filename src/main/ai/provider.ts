@@ -1,4 +1,5 @@
 import { MAX_HISTORY_CHARS } from '@shared/constants/defaults';
+import { classifyContextText } from '@shared/utils/contextClassifier';
 import type {
   AIModel,
   AIProviderId,
@@ -124,9 +125,18 @@ export function formatTextContexts(contexts: ContextItem[]): string {
 
   for (const ctx of contexts) {
     if (ctx.text && ctx.text.trim()) {
+      const detected = classifyContextText(ctx.text);
+      const kindTag =
+        detected.kind === 'code'
+          ? `${detected.languageHint ?? 'Code'} snippet`
+          : detected.kind === 'error'
+            ? 'Error / stack trace'
+            : detected.kind === 'math'
+              ? 'Math / equation'
+              : 'Text';
       const header = ctx.sourceApp
-        ? `[Context: ${ctx.label} from ${ctx.sourceApp}]`
-        : `[Context: ${ctx.label}]`;
+        ? `[Context: ${ctx.label} (${kindTag}) from ${ctx.sourceApp}]`
+        : `[Context: ${ctx.label} (${kindTag})]`;
       blocks.push(`${header}\n${ctx.text.trim()}`);
     }
     if (ctx.ocrText && ctx.ocrText.trim()) {

@@ -102,6 +102,8 @@ export interface ShortcutStatus {
   error?: string;
 }
 
+export type ResponseStyle = 'concise' | 'balanced' | 'detailed' | 'tutor';
+
 export interface AppSettings {
   theme: 'dark' | 'light';
   provider: AIProviderId;
@@ -110,6 +112,7 @@ export interface AppSettings {
   temperature: number;
   maxTokens: number;
   systemPrompt: string;
+  responseStyle: ResponseStyle;
   autoCaptureSelection: boolean;
   restoreClipboard: boolean;
   showContextPreview: boolean;
