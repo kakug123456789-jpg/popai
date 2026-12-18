@@ -1,0 +1,16 @@
+appId: com.popai.desktop
+productName: PopAI
+directories:
+  output: release
+files:
+  - out/**/*
+  - package.json
+  - node_modules/sql.js/dist/sql-wasm.wasm
+win:
+  target:
+    - nsis
+    - portable
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+  shortcutName: PopAI
