@@ -38,10 +38,20 @@ export class OpenRouterProvider implements AIProvider {
   }
 
   async listModels(apiKey: string | null): Promise<AIModel[]> {
-    const response = await fetch(`${OPENROUTER_BASE_URL}/models`, {
-      method: 'GET',
-      headers: this.buildHeaders(apiKey)
-    });
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 8000);
+    let response: Response;
+    try {
+      response = await fetch(`${OPENROUTER_BASE_URL}/models`, {
+        method: 'GET',
+        headers: this.buildHeaders(apiKey),
+        signal: controller.signal
+      });
+    } catch (error) {
+      throw new Error(formatNetworkError(error));
+    } finally {
+      clearTimeout(timeout);
+    }
 
     if (!response.ok) {
       throw new Error(await formatHttpError(response));
@@ -96,10 +106,18 @@ export class OpenRouterProvider implements AIProvider {
     }
 
     try {
-      const response = await fetch(`${OPENROUTER_BASE_URL}/auth/key`, {
-        method: 'GET',
-        headers: this.buildHeaders(apiKey)
-      });
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 8000);
+      let response: Response;
+      try {
+        response = await fetch(`${OPENROUTER_BASE_URL}/auth/key`, {
+          method: 'GET',
+          headers: this.buildHeaders(apiKey),
+          signal: controller.signal
+        });
+      } finally {
+        clearTimeout(timeout);
+      }
 
       if (!response.ok) {
         return {
@@ -200,6 +218,56 @@ export class OpenRouterProvider implements AIProvider {
     let fullContent = '';
     let usedModel = request.model;
 
+    const processSseLine = (rawLine: string): boolean => {
+      const line = rawLine.trim();
+      if (!line || line.startsWith(':') || !line.startsWith('data:')) {
+        return true;
+      }
+
+      const data = line.slice(5).trim();
+      if (data === '[DONE]') {
+        return true;
+      }
+
+      try {
+        const parsed = JSON.parse(data) as {
+          model?: string;
+          error?: { message?: string };
+          choices?: Array<{
+            delta?: { content?: string };
+            finish_reason?: string | null;
+          }>;
+        };
+
+        if (parsed.error?.message) {
+          onEvent({
+            type: 'error',
+            requestId: request.requestId,
+            error: parsed.error.message,
+            code: 'STREAM_ERROR'
+          });
+          return false;
+        }
+
+        if (parsed.model) {
+          usedModel = parsed.model;
+        }
+
+        const delta = parsed.choices?.[0]?.delta?.content;
+        if (typeof delta === 'string' && delta.length > 0) {
+          fullContent += delta;
+          onEvent({
+            type: 'delta',
+            requestId: request.requestId,
+            delta
+          });
+        }
+      } catch {
+        // Ignore malformed SSE chunks gracefully.
+      }
+      return true;
+    };
+
     try {
       while (true) {
         const { value, done } = await reader.read();
@@ -210,53 +278,15 @@ export class OpenRouterProvider implements AIProvider {
         buffer = lines.pop() ?? '';
 
         for (const rawLine of lines) {
-          const line = rawLine.trim();
-          if (!line || line.startsWith(':') || !line.startsWith('data:')) {
-            continue;
-          }
-
-          const data = line.slice(5).trim();
-          if (data === '[DONE]') {
-            continue;
-          }
-
-          try {
-            const parsed = JSON.parse(data) as {
-              model?: string;
-              error?: { message?: string };
-              choices?: Array<{
-                delta?: { content?: string };
-                finish_reason?: string | null;
-              }>;
-            };
-
-            if (parsed.error?.message) {
-              onEvent({
-                type: 'error',
-                requestId: request.requestId,
-                error: parsed.error.message,
-                code: 'STREAM_ERROR'
-              });
-              return;
-            }
-
-            if (parsed.model) {
-              usedModel = parsed.model;
-            }
-
-            const delta = parsed.choices?.[0]?.delta?.content;
-            if (typeof delta === 'string' && delta.length > 0) {
-              fullContent += delta;
-              onEvent({
-                type: 'delta',
-                requestId: request.requestId,
-                delta
-              });
-            }
-          } catch {
-            // Ignore malformed SSE chunks gracefully.
+          if (!processSseLine(rawLine)) {
+            return;
           }
         }
+      }
+
+      // Flush any trailing SSE event not terminated by a newline at EOF.
+      if (buffer.trim() && !processSseLine(buffer)) {
+        return;
       }
 
       onEvent({
@@ -325,6 +355,9 @@ async function formatHttpError(response: Response): Promise<string> {
 
 function formatNetworkError(error: unknown): string {
   if (error instanceof Error) {
+    if (error.name === 'AbortError') {
+      return 'Request timed out: unable to reach OpenRouter. Check your internet connection.';
+    }
     if (/fetch failed|ENOTFOUND|ECONNREFUSED|network/i.test(error.message)) {
       return 'Network error: unable to reach OpenRouter. Check your internet connection.';
     }

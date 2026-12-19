@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { mkdtempSync, rmSync } from 'fs';
+import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -65,5 +65,27 @@ describe('PopAIDatabase (sql.js SQLite)', () => {
     expect(db2.listConversations()).toHaveLength(0);
     expect(db2.getConversation('conv-1')).toBeNull();
     db2.close();
+  });
+
+  it('recovers cleanly from a corrupted SQLite file instead of crashing', async () => {
+    tempDir = mkdtempSync(join(tmpdir(), 'popai-db-corrupt-'));
+    const dbPath = join(tempDir, 'popai.sqlite');
+    writeFileSync(dbPath, Buffer.from('not a valid sqlite database file'));
+
+    const db = new PopAIDatabase(dbPath);
+    await db.init();
+    expect(db.listConversations()).toEqual([]);
+
+    db.createConversation({
+      id: 'recovered-1',
+      title: 'Recovered',
+      model: 'm',
+      provider: 'openrouter'
+    });
+    expect(db.listConversations()).toHaveLength(1);
+    db.close();
+
+    expect(existsSync(dbPath)).toBe(true);
+    expect(readdirSync(tempDir).some((f) => f.includes('.corrupt-'))).toBe(true);
   });
 });

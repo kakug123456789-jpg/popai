@@ -66,15 +66,19 @@ if (!gotSingleInstanceLock) {
         ReturnType<typeof contextManager.captureSelectionAsContext>
       >['contextItem'] = null;
 
-      if (settings.autoCaptureSelection) {
-        const capture = await withTimeout(
-          contextManager.captureSelectionAsContext(settings.restoreClipboard),
-          750
-        );
-        if (capture?.contextItem) {
-          capturedItem = capture.contextItem;
-        }
+    if (settings.autoCaptureSelection) {
+      let cancelled = false;
+      const capturePromise = contextManager.captureSelectionAsContext(
+        settings.restoreClipboard,
+        () => cancelled
+      );
+      const capture = await withTimeout(capturePromise, 750);
+      if (!capture) {
+        cancelled = true;
+      } else if (capture.contextItem) {
+        capturedItem = capture.contextItem;
       }
+    }
 
       // Always pop up and focus the input bar — even when nothing was selected.
       const targetWin = windowManager?.showNearCursor(true);

@@ -270,6 +270,47 @@ export class OllamaProvider implements AIProvider {
     let fullContent = '';
     let usedModel = request.model;
 
+    const processLine = (rawLine: string): boolean => {
+      const line = rawLine.trim();
+      if (!line) return true;
+
+      try {
+        const parsed = JSON.parse(line) as {
+          model?: string;
+          error?: string;
+          message?: { content?: string };
+          done?: boolean;
+        };
+
+        if (parsed.error) {
+          onEvent({
+            type: 'error',
+            requestId: request.requestId,
+            error: parsed.error,
+            code: 'OLLAMA_STREAM_ERROR'
+          });
+          return false;
+        }
+
+        if (parsed.model) {
+          usedModel = parsed.model;
+        }
+
+        const delta = parsed.message?.content;
+        if (typeof delta === 'string' && delta.length > 0) {
+          fullContent += delta;
+          onEvent({
+            type: 'delta',
+            requestId: request.requestId,
+            delta
+          });
+        }
+      } catch {
+        // Skip malformed NDJSON fragments gracefully.
+      }
+      return true;
+    };
+
     try {
       while (true) {
         const { value, done } = await reader.read();
@@ -280,44 +321,15 @@ export class OllamaProvider implements AIProvider {
         buffer = lines.pop() ?? '';
 
         for (const rawLine of lines) {
-          const line = rawLine.trim();
-          if (!line) continue;
-
-          try {
-            const parsed = JSON.parse(line) as {
-              model?: string;
-              error?: string;
-              message?: { content?: string };
-              done?: boolean;
-            };
-
-            if (parsed.error) {
-              onEvent({
-                type: 'error',
-                requestId: request.requestId,
-                error: parsed.error,
-                code: 'OLLAMA_STREAM_ERROR'
-              });
-              return;
-            }
-
-            if (parsed.model) {
-              usedModel = parsed.model;
-            }
-
-            const delta = parsed.message?.content;
-            if (typeof delta === 'string' && delta.length > 0) {
-              fullContent += delta;
-              onEvent({
-                type: 'delta',
-                requestId: request.requestId,
-                delta
-              });
-            }
-          } catch {
-            // Skip malformed NDJSON fragments gracefully.
+          if (!processLine(rawLine)) {
+            return;
           }
         }
+      }
+
+      // Flush final NDJSON line if the stream closed without a trailing newline.
+      if (buffer.trim() && !processLine(buffer)) {
+        return;
       }
 
       onEvent({

@@ -1,5 +1,5 @@
 import { app } from 'electron';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'fs';
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'fs';
 import { dirname, join } from 'path';
 import initSqlJs, { type Database as SqlJsDatabase } from 'sql.js';
 import type {
@@ -30,7 +30,8 @@ export class PopAIDatabase {
     const SQL = await initSqlJs({
       locateFile: (file) => {
         try {
-          return require.resolve(`sql.js/dist/${file}`);
+          const resolved = require.resolve(`sql.js/dist/${file}`);
+          return resolved.replace('app.asar', 'app.asar.unpacked');
         } catch {
           return join(process.cwd(), 'node_modules', 'sql.js', 'dist', file);
         }
@@ -38,8 +39,20 @@ export class PopAIDatabase {
     });
 
     if (existsSync(this.filePath)) {
-      const fileBuffer = readFileSync(this.filePath);
-      this.db = new SQL.Database(fileBuffer);
+      try {
+        const fileBuffer = readFileSync(this.filePath);
+        this.db = new SQL.Database(fileBuffer);
+        // Quick integrity check so a truncated/corrupt file triggers recovery instead of crashing later.
+        this.db.run('SELECT name FROM sqlite_master LIMIT 1;');
+      } catch (error) {
+        console.error('[PopAI][DB] Existing database unreadable; backing up and recreating:', error);
+        try {
+          renameSync(this.filePath, `${this.filePath}.corrupt-${Date.now()}.bak`);
+        } catch {
+          // Ignore backup rename failure.
+        }
+        this.db = new SQL.Database();
+      }
     } else {
       this.db = new SQL.Database();
     }
@@ -92,7 +105,10 @@ export class PopAIDatabase {
       mkdirSync(dir, { recursive: true });
     }
     const data = db.export();
-    writeFileSync(this.filePath, Buffer.from(data));
+    // Atomic write prevents corrupting popai.sqlite if PopAI closes/crashes mid-write.
+    const tmpPath = `${this.filePath}.tmp`;
+    writeFileSync(tmpPath, Buffer.from(data));
+    renameSync(tmpPath, this.filePath);
   }
 
   listConversations(): Conversation[] {

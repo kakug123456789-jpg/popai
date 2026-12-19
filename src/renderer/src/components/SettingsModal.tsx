@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   CheckCircle2,
   ExternalLink,
@@ -68,6 +68,14 @@ export function SettingsModal({
   const [shortcutInput, setShortcutInput] = useState(settings.shortcut);
   const [shortcutMsg, setShortcutMsg] = useState<string | null>(null);
 
+  useEffect(() => {
+    setOllamaUrlInput(settings.ollamaBaseUrl);
+  }, [settings.ollamaBaseUrl]);
+
+  useEffect(() => {
+    setShortcutInput(settings.shortcut);
+  }, [settings.shortcut]);
+
   const handleCheckOllama = async (): Promise<void> => {
     setCheckingOllama(true);
     try {
@@ -91,7 +99,7 @@ export function SettingsModal({
     }
     setSavingKey(true);
     try {
-      await onSaveApiKey(settings.provider, apiKeyInput.trim());
+      await onSaveApiKey('openrouter', apiKeyInput.trim());
       setApiKeyInput('');
       await onTestConnection();
     } catch (error) {

@@ -103,7 +103,7 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
     await new Promise((r) => setTimeout(r, 120));
     const { result, contextItem } = await contextManager.captureSelectionAsContext(restoreClipboard);
     windowManager.showNearCursor(false);
-    if (contextItem && win) {
+    if (contextItem && win && !win.isDestroyed()) {
       win.webContents.send(IPC_CHANNELS.CONTEXT_UPDATED, { items: [contextItem] });
     }
     return result;
@@ -166,7 +166,8 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
     try {
       const providerId = assertProvider(providerInput);
       const provider = getAIProvider(providerId);
-      const apiKey = credentialManager.getApiKey(providerId);
+      const apiKey =
+        providerId === 'ollama' ? null : credentialManager.getApiKey(providerId);
       const models = await provider.listModels(apiKey);
       return { models };
     } catch (error) {

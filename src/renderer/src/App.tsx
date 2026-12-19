@@ -81,12 +81,15 @@ export function App(): React.JSX.Element {
 
   const chatEndRef = useRef<HTMLDivElement | null>(null);
   const activeConvIdRef = useRef<string | null>(null);
+  const activeRequestIdRef = useRef<string | null>(null);
   const streamingMsgIdRef = useRef<string | null>(null);
   const settingsRef = useRef<AppSettings>(DEFAULT_SETTINGS);
   const incognitoRef = useRef(false);
   const pendingRetryRef = useRef<{ prompt: string; contexts: ContextItem[] } | null>(null);
+  const lastOnlineModelRef = useRef<string>(DEFAULT_SETTINGS.defaultModel);
 
   activeConvIdRef.current = activeConvId;
+  activeRequestIdRef.current = activeRequestId;
   settingsRef.current = settings;
   incognitoRef.current = incognito;
 
@@ -180,24 +183,30 @@ export function App(): React.JSX.Element {
   );
 
   const handleNewChat = useCallback((): void => {
-    if (activeRequestId) {
-      void window.popai.abortChat(activeRequestId);
+    if (activeRequestIdRef.current) {
+      void window.popai.abortChat(activeRequestIdRef.current);
+      activeRequestIdRef.current = null;
       setActiveRequestId(null);
       streamingMsgIdRef.current = null;
     }
+    pendingRetryRef.current = null;
+    setOllamaFallback(null);
     setActiveConvId(null);
     setMessages([]);
     setContextNotice(null);
-  }, [activeRequestId]);
+  }, []);
 
   const handleToggleIncognito = useCallback((): void => {
     // Isolate ephemeral sessions completely: stop any in-flight stream and wipe visible messages
     // when entering or leaving Incognito so nothing leaks between private and saved chats.
-    if (activeRequestId) {
-      void window.popai.abortChat(activeRequestId);
+    if (activeRequestIdRef.current) {
+      void window.popai.abortChat(activeRequestIdRef.current);
+      activeRequestIdRef.current = null;
       setActiveRequestId(null);
       streamingMsgIdRef.current = null;
     }
+    pendingRetryRef.current = null;
+    setOllamaFallback(null);
     setIncognito((prev) => {
       const next = !prev;
       incognitoRef.current = next;
@@ -206,7 +215,7 @@ export function App(): React.JSX.Element {
     setActiveConvId(null);
     setMessages([]);
     setContextNotice(null);
-  }, [activeRequestId]);
+  }, []);
 
   // In-app keyboard shortcuts for zero-mouse workflow
   useEffect(() => {
@@ -246,6 +255,8 @@ export function App(): React.JSX.Element {
           setShowSettings(false);
         } else if (showHistory) {
           setShowHistory(false);
+        } else if (ollamaFallback) {
+          setOllamaFallback(null);
         } else if (activeRequestId) {
           void window.popai.abortChat(activeRequestId);
         } else {
@@ -261,6 +272,7 @@ export function App(): React.JSX.Element {
     showCaptureMenu,
     showSettings,
     showHistory,
+    ollamaFallback,
     activeRequestId,
     handleNewChat,
     handleToggleIncognito,
@@ -292,6 +304,9 @@ export function App(): React.JSX.Element {
     const init = async (): Promise<void> => {
       const loaded = await window.popai.getSettings();
       setSettings(loaded);
+      if (loaded.provider === 'openrouter' && loaded.defaultModel) {
+        lastOnlineModelRef.current = loaded.defaultModel;
+      }
       const [isPinned, cred, sc] = await Promise.all([
         window.popai.getPinned(),
         window.popai.getCredentialStatus('openrouter'),
@@ -324,6 +339,11 @@ export function App(): React.JSX.Element {
     });
 
     const unsubStream = window.popai.onChatStreamEvent((event) => {
+      // Guard against stale events from aborted/previous requests corrupting a newer message.
+      if (!activeRequestIdRef.current || event.requestId !== activeRequestIdRef.current) {
+        return;
+      }
+
       if (event.type === 'delta') {
         const msgId = streamingMsgIdRef.current;
         if (!msgId) return;
@@ -333,6 +353,7 @@ export function App(): React.JSX.Element {
       } else if (event.type === 'done') {
         const msgId = streamingMsgIdRef.current;
         streamingMsgIdRef.current = null;
+        activeRequestIdRef.current = null;
         setActiveRequestId(null);
         setMessages((prev) => {
           const next = prev.map((m) =>
@@ -349,6 +370,7 @@ export function App(): React.JSX.Element {
       } else if (event.type === 'error') {
         const msgId = streamingMsgIdRef.current;
         streamingMsgIdRef.current = null;
+        activeRequestIdRef.current = null;
         setActiveRequestId(null);
         setMessages((prev) => {
           const next = prev.map((m) =>
@@ -381,14 +403,60 @@ export function App(): React.JSX.Element {
   }, [refreshConversations, refreshModels, triggerOllamaFallbackPrompt]);
 
   const handleUpdateSettings = async (partial: Partial<AppSettings>): Promise<void> => {
-    const prevProvider = settingsRef.current.provider;
-    const next = await window.popai.updateSettings(partial);
+    const prev = settingsRef.current;
+    const adjusted: Partial<AppSettings> = { ...partial };
+
+    // Remember the last OpenRouter model so switching back from Ollama never sends a local model ID online.
+    if (prev.provider === 'openrouter' && prev.defaultModel) {
+      lastOnlineModelRef.current = prev.defaultModel;
+    }
+
+    if (partial.provider && partial.provider !== prev.provider) {
+      if (partial.provider === 'ollama' && !partial.defaultModel) {
+        adjusted.defaultModel = prev.ollamaDefaultModel || '';
+      } else if (partial.provider === 'openrouter' && !partial.defaultModel) {
+        adjusted.defaultModel = lastOnlineModelRef.current || DEFAULT_SETTINGS.defaultModel;
+      }
+    }
+
+    const next = await window.popai.updateSettings(adjusted);
     setSettings(next);
-    if (partial.provider && partial.provider !== prevProvider) {
+    if (next.provider === 'openrouter' && next.defaultModel) {
+      lastOnlineModelRef.current = next.defaultModel;
+    }
+
+    if (partial.provider && partial.provider !== prev.provider) {
       setOllamaFallback(null);
-      void refreshModels(partial.provider);
-      const status = await window.popai.checkConnection(partial.provider);
-      setConnectionStatus(status);
+      if (partial.provider === 'ollama') {
+        const ollamaStatus = await window.popai.getOllamaStatus(next.ollamaBaseUrl);
+        if (ollamaStatus.running && ollamaStatus.models.length > 0 && !partial.defaultModel) {
+          const picked = prev.ollamaDefaultModel || ollamaStatus.models[0].id;
+          const synced = await window.popai.updateSettings({
+            ollamaDefaultModel: picked,
+            defaultModel: picked
+          });
+          setSettings(synced);
+        }
+        setModels(ollamaStatus.models);
+        setModelsError(ollamaStatus.error ?? null);
+        setConnectionStatus({
+          ok: ollamaStatus.running && ollamaStatus.models.length > 0,
+          provider: 'ollama',
+          message:
+            ollamaStatus.running && ollamaStatus.models.length > 0
+              ? `Ollama running (${ollamaStatus.models.length} local model${ollamaStatus.models.length === 1 ? '' : 's'})`
+              : ollamaStatus.error || 'Ollama is not running locally.',
+          checkedAt: ollamaStatus.checkedAt
+        });
+      } else {
+        void refreshModels(partial.provider);
+        if (credentialStatus?.hasKey) {
+          const status = await window.popai.checkConnection(partial.provider);
+          setConnectionStatus(status);
+        } else {
+          setConnectionStatus(null);
+        }
+      }
     }
   };
 
@@ -492,6 +560,7 @@ export function App(): React.JSX.Element {
 
     const requestId = makeId();
     streamingMsgIdRef.current = assistantMsg.id;
+    activeRequestIdRef.current = requestId;
     setActiveRequestId(requestId);
 
     const styleInstruction =
@@ -518,6 +587,7 @@ export function App(): React.JSX.Element {
 
     if (!result.started) {
       streamingMsgIdRef.current = null;
+      activeRequestIdRef.current = null;
       setActiveRequestId(null);
       setMessages((prev) =>
         prev.map((m) =>

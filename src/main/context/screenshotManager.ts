@@ -117,25 +117,34 @@ export class ScreenshotManager {
     hideWindow?.();
     await delay(160);
 
-    const cursor = screen.getCursorScreenPoint();
-    const display = screen.getDisplayNearestPoint(cursor);
-    const scaleFactor = display.scaleFactor || 1;
+    let screenshotDataUrl = '';
+    let display: Electron.Display;
+    try {
+      const cursor = screen.getCursorScreenPoint();
+      display = screen.getDisplayNearestPoint(cursor);
+      const scaleFactor = display.scaleFactor || 1;
 
-    const sources = await desktopCapturer.getSources({
-      types: ['screen'],
-      thumbnailSize: {
-        width: Math.round(display.size.width * scaleFactor),
-        height: Math.round(display.size.height * scaleFactor)
+      const sources = await desktopCapturer.getSources({
+        types: ['screen'],
+        thumbnailSize: {
+          width: Math.round(display.size.width * scaleFactor),
+          height: Math.round(display.size.height * scaleFactor)
+        }
+      });
+
+      if (sources.length === 0) {
+        restoreWindow?.();
+        return null;
       }
-    });
 
-    if (sources.length === 0) {
+      const match = sources.find((s) => s.display_id === String(display.id)) ?? sources[0];
+      screenshotDataUrl = match.thumbnail.toDataURL();
+      this.regionScreenshotDataUrl = screenshotDataUrl;
+    } catch (error) {
+      console.error('[PopAI][Screenshot] Region capture failed:', error);
       restoreWindow?.();
       return null;
     }
-
-    const match = sources.find((s) => s.display_id === String(display.id)) ?? sources[0];
-    this.regionScreenshotDataUrl = match.thumbnail.toDataURL();
 
     return new Promise<ContextItem | null>((resolve) => {
       this.pendingRegionResolve = (item) => {
@@ -178,7 +187,16 @@ export class ScreenshotManager {
         }
       });
 
-      const html = buildRegionOverlayHtml(this.regionScreenshotDataUrl ?? '', IPC_CHANNELS.CONTEXT_CAPTURE_REGION_COMPLETE);
+      // Keep data:text/html tiny (no 2MB URL limit on 4K displays!) and inject the
+      // screenshot directly in memory once the overlay shell loads — zero temp files on disk.
+      const html = buildRegionOverlayHtml(IPC_CHANNELS.CONTEXT_CAPTURE_REGION_COMPLETE);
+      overlay.webContents.once('did-finish-load', () => {
+        if (!overlay.isDestroyed() && screenshotDataUrl) {
+          void overlay.webContents.executeJavaScript(
+            `window.__setPopAIBackground && window.__setPopAIBackground(${JSON.stringify(screenshotDataUrl)});`
+          );
+        }
+      });
       void overlay.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
       this.regionWindow = overlay;
     });
@@ -214,8 +232,7 @@ function delay(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-function buildRegionOverlayHtml(bgDataUrl: string, _channel: string): string {
-  const safeUrl = JSON.stringify(bgDataUrl);
+function buildRegionOverlayHtml(_channel: string): string {
   return `<!DOCTYPE html>
 <html>
 <head>
@@ -252,9 +269,12 @@ function buildRegionOverlayHtml(bgDataUrl: string, _channel: string): string {
   <div id="hint">Drag to select a region • Press Esc to cancel</div>
   <div id="sel"></div>
   <script>
-    const bgDataUrl = ${safeUrl};
+    let bgDataUrl = '';
     const img = document.getElementById('bg');
-    img.src = bgDataUrl;
+    window.__setPopAIBackground = (url) => {
+      bgDataUrl = url;
+      img.src = url;
+    };
     const sel = document.getElementById('sel');
     let startX = 0, startY = 0, dragging = false;
 
@@ -294,7 +314,7 @@ function buildRegionOverlayHtml(bgDataUrl: string, _channel: string): string {
       const y = Math.min(startY, e.clientY);
       const w = Math.abs(e.clientX - startX);
       const h = Math.abs(e.clientY - startY);
-      if (w < 12 || h < 12) {
+      if (w < 12 || h < 12 || !bgDataUrl) {
         window.popai?.cancelRegionCapture?.();
         return;
       }

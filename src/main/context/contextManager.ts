@@ -29,11 +29,14 @@ export class ContextManager {
     public readonly ocr = new OcrManager()
   ) {}
 
-  async captureSelectionAsContext(restoreClipboard = true): Promise<{
+  async captureSelectionAsContext(
+    restoreClipboard = true,
+    isCancelled?: () => boolean
+  ): Promise<{
     result: SelectionCaptureResult;
     contextItem: ContextItem | null;
   }> {
-    const result = await this.clipboard.captureSelectedText(restoreClipboard);
+    const result = await this.clipboard.captureSelectedText(restoreClipboard, isCancelled);
     if (!result.success || !result.text.trim()) {
       return { result, contextItem: null };
     }

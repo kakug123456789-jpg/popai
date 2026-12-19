@@ -46,7 +46,10 @@ export class ClipboardManager {
     await clipboard.writeText(text);
   }
 
-  async captureSelectedText(restoreClipboard = true): Promise<SelectionCaptureResult> {
+  async captureSelectedText(
+    restoreClipboard = true,
+    isCancelled?: () => boolean
+  ): Promise<SelectionCaptureResult> {
     if (process.platform !== 'win32') {
       return {
         success: false,
@@ -58,16 +61,36 @@ export class ClipboardManager {
     }
 
     const previous = await this.snapshot();
+    if (isCancelled?.()) {
+      return {
+        success: false,
+        text: '',
+        source: 'none',
+        clipboardRestored: true
+      };
+    }
+
     const sentinel = `__POPAI_SENTINEL_${randomUUID()}__`;
+    let sentinelWritten = false;
 
     try {
       await clipboard.writeText(sentinel);
+      sentinelWritten = true;
+
+      if (isCancelled?.()) {
+        return {
+          success: false,
+          text: '',
+          source: 'none',
+          clipboardRestored: true
+        };
+      }
 
       await sendWindowsCopyShortcut();
 
       // Poll up to 220ms for target app to populate the clipboard so empty
       // shortcut presses pop PopAI up quickly instead of stalling.
-      const copied = await waitForClipboardChange(sentinel, 220, 20);
+      const copied = await waitForClipboardChange(sentinel, 220, 20, isCancelled);
 
       if (copied && copied !== sentinel && copied.trim().length > 0) {
         return {
@@ -95,11 +118,17 @@ export class ClipboardManager {
         message: 'Could not read selection from the active app. You can paste or attach context manually.'
       };
     } finally {
-      if (restoreClipboard) {
-        await delay(40);
-        await this.restore(previous);
-      } else if ((await clipboard.readText()) === sentinel) {
-        await this.restore(previous);
+      if (sentinelWritten) {
+        if (restoreClipboard) {
+          await delay(40);
+          // Avoid overwriting anything the user copied *after* capture was cancelled.
+          const current = await clipboard.readText().catch(() => '');
+          if (!isCancelled?.() || current === sentinel) {
+            await this.restore(previous);
+          }
+        } else if ((await clipboard.readText().catch(() => '')) === sentinel) {
+          await this.restore(previous);
+        }
       }
     }
   }
@@ -108,10 +137,14 @@ export class ClipboardManager {
 async function waitForClipboardChange(
   sentinel: string,
   timeoutMs: number,
-  intervalMs: number
+  intervalMs: number,
+  isCancelled?: () => boolean
 ): Promise<string> {
   const started = Date.now();
   while (Date.now() - started < timeoutMs) {
+    if (isCancelled?.()) {
+      return sentinel;
+    }
     const current = await clipboard.readText();
     if (current !== sentinel) {
       return current;

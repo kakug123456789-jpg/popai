@@ -133,4 +133,51 @@ describe('OllamaProvider', () => {
     expect(events.map((e) => e.type)).toEqual(['start', 'delta', 'delta', 'done']);
     expect(events[3].fullContent).toBe('Hello offline!');
   });
+
+  it('flushes final NDJSON chunk even when stream ends without trailing newline', async () => {
+    const encoder = new TextEncoder();
+    const chunks = [
+      encoder.encode('{"model":"llama3.2","message":{"content":"Hi "},"done":false}\n'),
+      encoder.encode('{"model":"llama3.2","message":{"content":"EOF"},"done":true}')
+    ];
+    let index = 0;
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue({
+        ok: true,
+        body: {
+          getReader: () => ({
+            read: async () =>
+              index < chunks.length
+                ? { value: chunks[index++], done: false }
+                : { value: undefined, done: true },
+            releaseLock: () => undefined
+          })
+        }
+      })
+    );
+
+    const events: Array<{ type: string; fullContent?: string }> = [];
+    const provider = new OllamaProvider();
+    await provider.streamChat(
+      '',
+      {
+        requestId: 'req-eof',
+        conversationId: 'c1',
+        provider: 'ollama',
+        model: 'llama3.2',
+        temperature: 0.4,
+        maxTokens: 256,
+        systemPrompt: '',
+        maxHistoryMessages: 5,
+        messages: [{ role: 'user', content: 'Hi' }]
+      },
+      new AbortController().signal,
+      (event) => events.push(event)
+    );
+
+    expect(events[events.length - 1].type).toBe('done');
+    expect(events[events.length - 1].fullContent).toBe('Hi EOF');
+  });
 });
