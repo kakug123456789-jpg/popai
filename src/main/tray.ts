@@ -1,11 +1,17 @@
 import { Menu, Tray, nativeImage } from 'electron';
 import { APP_NAME } from '@shared/constants/defaults';
+import { resolveAppIconPath } from './window/assistantWindow';
 
-/**
- * Generates a crisp 16x16 indigo-blue PopAI PNG tray icon from raw RGBA bytes
- * so we don't depend on external icon binaries while developing.
- */
 function createTrayIcon(): Electron.NativeImage {
+  const iconPath = resolveAppIconPath();
+  if (iconPath) {
+    const loaded = nativeImage.createFromPath(iconPath);
+    if (!loaded.isEmpty()) {
+      return loaded.resize({ width: 16, height: 16 });
+    }
+  }
+
+  // Fallback programmatic icon if icon.png is unavailable.
   const size = 16;
   const buf = Buffer.alloc(size * size * 4);
   for (let y = 0; y < size; y++) {
@@ -15,7 +21,6 @@ function createTrayIcon(): Electron.NativeImage {
       const cy = y - 7.5;
       const dist = Math.sqrt(cx * cx + cy * cy);
       if (dist <= 6.8) {
-        // Sparkle diamond inside badge
         const inner = Math.abs(cx) + Math.abs(cy) <= 3.1;
         if (inner) {
           buf[idx] = 255;
@@ -23,10 +28,9 @@ function createTrayIcon(): Electron.NativeImage {
           buf[idx + 2] = 255;
           buf[idx + 3] = 255;
         } else {
-          // BGRA order on Windows nativeImage bitmap
-          buf[idx] = 241; // B
-          buf[idx + 1] = 102; // G
-          buf[idx + 2] = 99; // R (#6366f1 indigo)
+          buf[idx] = 241;
+          buf[idx + 1] = 102;
+          buf[idx + 2] = 99;
           buf[idx + 3] = 255;
         }
       } else {
@@ -38,7 +42,8 @@ function createTrayIcon(): Electron.NativeImage {
 }
 
 export interface TrayCallbacks {
-  onShow: () => void;
+  onShowFull: () => void;
+  onShowPopup: () => void;
   onTogglePin: () => void;
   getPinned: () => boolean;
   onQuit: () => void;
@@ -46,14 +51,16 @@ export interface TrayCallbacks {
 
 export function setupTray(callbacks: TrayCallbacks): Tray {
   const tray = new Tray(createTrayIcon());
-  tray.setToolTip(APP_NAME);
+  tray.setToolTip(`${APP_NAME} — Your AI. Everywhere. Instantly.`);
 
   const rebuildMenu = (): void => {
     const pinned = callbacks.getPinned();
     const menu = Menu.buildFromTemplate([
-      { label: `Open ${APP_NAME}`, click: () => callbacks.onShow() },
+      { label: `Open ${APP_NAME} (Full App)`, click: () => callbacks.onShowFull() },
+      { label: 'Quick Pop-Up (Ctrl+Shift+Space)', click: () => callbacks.onShowPopup() },
+      { type: 'separator' },
       {
-        label: pinned ? 'Unpin from Top' : 'Pin on Top',
+        label: pinned ? 'Unpin Pop-Up from Top' : 'Pin Pop-Up on Top',
         click: () => {
           callbacks.onTogglePin();
           rebuildMenu();
@@ -66,7 +73,7 @@ export function setupTray(callbacks: TrayCallbacks): Tray {
   };
 
   tray.on('click', () => {
-    callbacks.onShow();
+    callbacks.onShowFull();
   });
 
   rebuildMenu();

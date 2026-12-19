@@ -1,4 +1,5 @@
 export type AIProviderId = 'openrouter' | 'ollama' | 'gemini' | 'groq';
+export type ViewMode = 'popup' | 'full';
 
 export type ContextSourceType =
   | 'selection'
@@ -181,6 +182,9 @@ export interface PopAIAPI {
   getPinned: () => Promise<boolean>;
   onPinnedChanged: (cb: (pinned: boolean) => void) => () => void;
   onWindowShown: (cb: () => void) => () => void;
+  getViewMode: () => Promise<ViewMode>;
+  setViewMode: (mode: ViewMode) => Promise<ViewMode>;
+  onViewModeChanged: (cb: (mode: ViewMode) => void) => () => void;
   resetWindowBounds: () => Promise<void>;
 
   // Shortcut

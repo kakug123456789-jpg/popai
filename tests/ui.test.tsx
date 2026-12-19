@@ -2,6 +2,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { ChatMessageItem } from '../src/renderer/src/components/ChatMessageItem';
 import { ContextPreview } from '../src/renderer/src/components/ContextPreview';
+import { FullSidebar } from '../src/renderer/src/components/FullSidebar';
 import { Header } from '../src/renderer/src/components/Header';
 import { OfflineFallbackPrompt } from '../src/renderer/src/components/OfflineFallbackPrompt';
 import { QuickActions } from '../src/renderer/src/components/QuickActions';
@@ -215,5 +216,60 @@ describe('OfflineFallbackPrompt', () => {
 
     fireEvent.click(screen.getByText('Stay on OpenRouter'));
     expect(onDismiss).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('FullSidebar', () => {
+  it('groups conversations, filters by search, and switches to Pop-Up mode', () => {
+    const onSelect = vi.fn();
+    const onSwitchToPopup = vi.fn();
+
+    render(
+      <FullSidebar
+        conversations={[
+          {
+            id: 'c1',
+            title: 'Debug React state',
+            model: 'm',
+            provider: 'openrouter',
+            createdAt: Date.now(),
+            updatedAt: Date.now()
+          },
+          {
+            id: 'c2',
+            title: 'Linear algebra notes',
+            model: 'm',
+            provider: 'ollama',
+            createdAt: Date.now() - 86400 * 1000 * 12,
+            updatedAt: Date.now() - 86400 * 1000 * 12
+          }
+        ]}
+        activeId="c1"
+        provider="ollama"
+        incognito={false}
+        theme="dark"
+        onSelectConversation={onSelect}
+        onNewChat={vi.fn()}
+        onDeleteConversation={vi.fn()}
+        onToggleIncognito={vi.fn()}
+        onSwitchToPopup={onSwitchToPopup}
+        onToggleTheme={vi.fn()}
+        onOpenSettings={vi.fn()}
+        onCollapse={vi.fn()}
+      />
+    );
+
+    expect(screen.getByText('Today')).toBeInTheDocument();
+    expect(screen.getByText('Older')).toBeInTheDocument();
+    expect(screen.getByText('Local Ollama (Offline)')).toBeInTheDocument();
+
+    fireEvent.change(screen.getByPlaceholderText('Search chats…'), {
+      target: { value: 'algebra' }
+    });
+    expect(screen.queryByText('Debug React state')).not.toBeInTheDocument();
+    expect(screen.getByText('Linear algebra notes')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByLabelText('Switch to Pop-Up mode'));
+    expect(onSwitchToPopup).toHaveBeenCalledTimes(1);
   });
 });

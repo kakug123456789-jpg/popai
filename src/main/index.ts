@@ -23,7 +23,8 @@ if (!gotSingleInstanceLock) {
   app.quit();
 } else {
   app.on('second-instance', () => {
-    windowManager?.showNearCursor(false);
+    // Clicking the desktop icon again opens the full ChatGPT-like workspace.
+    windowManager?.showFull();
   });
 
   app.whenReady().then(async () => {
@@ -132,10 +133,13 @@ if (!gotSingleInstanceLock) {
       }
     }
 
-    windowManager.create();
+    // Launch in full ChatGPT-like desktop mode when opened from the Desktop icon.
+    // Global shortcut (Ctrl+Shift+Space) opens the compact floating pop-up anytime.
+    windowManager.create('full');
 
     tray = setupTray({
-      onShow: () => windowManager?.showNearCursor(true),
+      onShowFull: () => windowManager?.showFull(),
+      onShowPopup: () => windowManager?.showNearCursor(true),
       onTogglePin: () => windowManager?.setPinned(!windowManager.getPinned()),
       getPinned: () => windowManager?.getPinned() ?? true,
       onQuit: () => {
@@ -146,9 +150,9 @@ if (!gotSingleInstanceLock) {
 
     app.on('activate', () => {
       if (BrowserWindow.getAllWindows().length === 0) {
-        windowManager?.create();
+        windowManager?.create('full');
       } else {
-        windowManager?.showNearCursor(false);
+        windowManager?.showFull();
       }
     });
   });

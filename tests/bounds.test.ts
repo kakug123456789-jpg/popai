@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { computeFloatingBounds } from '../src/main/window/assistantWindow';
+import { computeFloatingBounds, computeFullBounds } from '../src/main/window/assistantWindow';
 import { WINDOW_LIMITS } from '../src/shared/constants/defaults';
 
 describe('computeFloatingBounds', () => {
@@ -35,5 +35,13 @@ describe('computeFloatingBounds', () => {
     const bounds = computeFloatingBounds(tiny, { x: 100, y: 100 }, 0.1, 0.1);
     expect(bounds.width).toBe(WINDOW_LIMITS.MIN_WIDTH);
     expect(bounds.height).toBe(WINDOW_LIMITS.MIN_HEIGHT);
+  });
+
+  it('centers full ChatGPT-like workspace window cleanly within workArea', () => {
+    const full = computeFullBounds(workArea1080p);
+    expect(full.width).toBeGreaterThanOrEqual(860);
+    expect(full.width).toBeLessThanOrEqual(1220);
+    expect(full.x).toBeGreaterThan(0);
+    expect(full.y).toBeGreaterThan(0);
   });
 });

@@ -10,7 +10,10 @@ Summon PopAI from anywhere with **`Ctrl + Shift + Space`** to explain selected t
 
 ## Features
 
-- **Frameless Floating Window**: Always-on-top, draggable, resizable, pin/unpin, dark & light themes, cursor-aware positioning clamped to screen boundaries.
+- **Dual-Mode Frontend (ChatGPT-Style Full App + Quick Pop-Up)**:
+  - Open the **PopAI Desktop icon** for a spacious, ChatGPT-style desktop workspace with a collapsible grouped sidebar (**Today / Previous 7 days / Older**), live chat search, centered wide chat canvas, starter prompt cards, and every feature.
+  - Press **`Ctrl + Shift + Space`** anywhere for the instant compact floating pop-up beside your cursor, with one-click switching between **Full App** and **Pop-Up** mode (same live chat, zero reload).
+- **Custom Branded Desktop Icon & Tray**: Multi-resolution `build/icon.ico` & `build/icon.png` wired into the Windows Desktop shortcut, Start Menu, taskbar, installer, and system tray.
 - **Global Shortcut (`Ctrl + Shift + Space`)**: Attempts to capture highlighted text from the active application while safely snapshotting and restoring your clipboard.
 - **Modular Context Manager**: Selected text, manual context paste, full-screen capture, window picker, interactive drag-region capture, and local OCR via Tesseract.js.
 - **OpenRouter Integration**: Unified AI provider interface, live model discovery (`/api/v1/models`), free/vision filters, Server-Sent Events (SSE) streaming, abort/stop, and clear error handling (`401`, `402`, `404`, `429`, network failures).

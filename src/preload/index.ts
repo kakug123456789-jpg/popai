@@ -1,6 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron';
 import { IPC_CHANNELS } from '@shared/constants/ipc';
-import type { ChatStreamEvent, ContextItem, PopAIAPI } from '@shared/types';
+import type { ChatStreamEvent, ContextItem, PopAIAPI, ViewMode } from '@shared/types';
 
 /**
  * Secure Preload Bridge.
@@ -23,6 +23,13 @@ const api: PopAIAPI = {
     const listener = () => cb();
     ipcRenderer.on(IPC_CHANNELS.WINDOW_SHOWN, listener);
     return () => ipcRenderer.removeListener(IPC_CHANNELS.WINDOW_SHOWN, listener);
+  },
+  getViewMode: () => ipcRenderer.invoke(IPC_CHANNELS.WINDOW_GET_MODE),
+  setViewMode: (mode: ViewMode) => ipcRenderer.invoke(IPC_CHANNELS.WINDOW_SET_MODE, mode),
+  onViewModeChanged: (cb) => {
+    const listener = (_e: Electron.IpcRendererEvent, mode: ViewMode) => cb(mode);
+    ipcRenderer.on(IPC_CHANNELS.WINDOW_MODE_CHANGED, listener);
+    return () => ipcRenderer.removeListener(IPC_CHANNELS.WINDOW_MODE_CHANGED, listener);
   },
   resetWindowBounds: () => ipcRenderer.invoke(IPC_CHANNELS.WINDOW_RESET_BOUNDS),
 

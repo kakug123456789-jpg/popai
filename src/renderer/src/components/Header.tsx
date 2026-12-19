@@ -1,6 +1,7 @@
 import {
   EyeOff,
   History,
+  Maximize2,
   Minus,
   Pin,
   PinOff,
@@ -21,6 +22,7 @@ interface HeaderProps {
   showHistory: boolean;
   incognito: boolean;
   onToggleIncognito: () => void;
+  onExpandFull?: () => void;
   onTogglePin: () => void;
   onNewChat: () => void;
   onToggleHistory: () => void;
@@ -38,6 +40,7 @@ export function Header({
   showHistory,
   incognito,
   onToggleIncognito,
+  onExpandFull,
   onTogglePin,
   onNewChat,
   onToggleHistory,
@@ -137,6 +140,11 @@ export function Header({
         <IconButton title="Chat history" onClick={onToggleHistory} active={showHistory}>
           <History size={13.5} />
         </IconButton>
+        {onExpandFull && (
+          <IconButton title="Open full ChatGPT-style workspace" onClick={onExpandFull}>
+            <Maximize2 size={12.5} />
+          </IconButton>
+        )}
         <IconButton title="Settings" onClick={onOpenSettings}>
           <Settings size={13.5} />
         </IconButton>

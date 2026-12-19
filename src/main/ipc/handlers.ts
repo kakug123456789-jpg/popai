@@ -4,7 +4,8 @@ import type {
   AIProviderId,
   AppSettings,
   ChatMessage,
-  ChatSendRequest
+  ChatSendRequest,
+  ViewMode
 } from '@shared/types';
 import { configureProviderSettings, getAIProvider, getOllamaProvider } from '../ai/registry';
 import type { ContextManager } from '../context/contextManager';
@@ -79,6 +80,15 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
 
   ipcMain.handle(IPC_CHANNELS.WINDOW_RESET_BOUNDS, () => {
     windowManager.resetBounds();
+  });
+
+  ipcMain.handle(IPC_CHANNELS.WINDOW_GET_MODE, () => {
+    return windowManager.getMode();
+  });
+
+  ipcMain.handle(IPC_CHANNELS.WINDOW_SET_MODE, (_event, mode: unknown) => {
+    const next: ViewMode = mode === 'popup' ? 'popup' : 'full';
+    return windowManager.setMode(next, true);
   });
 
   // --- Global Shortcut ---

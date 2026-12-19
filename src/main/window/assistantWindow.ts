@@ -1,7 +1,9 @@
-import { app, BrowserWindow, screen, shell } from 'electron';
+import { app, BrowserWindow, nativeImage, screen, shell } from 'electron';
+import { existsSync } from 'fs';
 import { join } from 'path';
 import { APP_NAME, WINDOW_LIMITS } from '@shared/constants/defaults';
 import { IPC_CHANNELS } from '@shared/constants/ipc';
+import type { ViewMode } from '@shared/types';
 import type { SettingsManager } from '../settings/settingsManager';
 
 export interface Bounds {
@@ -11,10 +13,16 @@ export interface Bounds {
   height: number;
 }
 
-/**
- * Pure helper to calculate PopAI floating window size & clamped screen position.
- * Exported separately so we can unit-test boundary math cleanly without Electron.
- */
+export function resolveAppIconPath(): string | undefined {
+  const candidates = [
+    join(process.resourcesPath ?? '', 'icon.png'),
+    join(app.getAppPath(), 'build', 'icon.png'),
+    join(process.cwd(), 'build', 'icon.png'),
+    join(__dirname, '../../build/icon.png')
+  ];
+  return candidates.find((p) => p && existsSync(p));
+}
+
 export function computeFloatingBounds(
   workArea: Bounds,
   cursor: { x: number; y: number },
@@ -36,7 +44,6 @@ export function computeFloatingBounds(
     )
   );
 
-  // Open slightly below-right of the cursor when possible, clamped inside the display workArea.
   const offset = 16;
   const preferredX = cursor.x + offset;
   const preferredY = cursor.y + offset;
@@ -54,6 +61,17 @@ export function computeFloatingBounds(
   };
 }
 
+export function computeFullBounds(workArea: Bounds): Bounds {
+  const width = Math.round(clamp(Math.min(workArea.width * 0.82, 1220), 860, workArea.width - 24));
+  const height = Math.round(clamp(Math.min(workArea.height * 0.86, 800), 580, workArea.height - 24));
+  return {
+    width,
+    height,
+    x: Math.round(workArea.x + (workArea.width - width) / 2),
+    y: Math.round(workArea.y + (workArea.height - height) / 2)
+  };
+}
+
 function clamp(value: number, min: number, max: number): number {
   return Math.min(Math.max(value, min), max);
 }
@@ -61,11 +79,18 @@ function clamp(value: number, min: number, max: number): number {
 export class AssistantWindowManager {
   private window: BrowserWindow | null = null;
   private isQuitting = false;
+  private mode: ViewMode = 'full';
+  private savedPopupBounds: Bounds | null = null;
+  private savedFullBounds: Bounds | null = null;
 
   constructor(private settingsManager: SettingsManager) {}
 
   setQuitting(value: boolean): void {
     this.isQuitting = value;
+  }
+
+  getMode(): ViewMode {
+    return this.mode;
   }
 
   getWindow(): BrowserWindow | null {
@@ -75,39 +100,45 @@ export class AssistantWindowManager {
     return null;
   }
 
-  create(): BrowserWindow {
+  create(initialMode: ViewMode = 'full'): BrowserWindow {
     if (this.window && !this.window.isDestroyed()) {
       return this.window;
     }
 
+    this.mode = initialMode;
     const settings = this.settingsManager.get();
     const cursor = screen.getCursorScreenPoint();
     const display = screen.getDisplayNearestPoint(cursor);
-    const bounds = computeFloatingBounds(
-      display.workArea,
-      cursor,
-      settings.windowWidthRatio,
-      settings.windowHeightRatio
-    );
+    const bounds =
+      initialMode === 'full'
+        ? computeFullBounds(display.workArea)
+        : computeFloatingBounds(
+            display.workArea,
+            cursor,
+            settings.windowWidthRatio,
+            settings.windowHeightRatio
+          );
+
+    const iconPath = resolveAppIconPath();
+    const icon = iconPath ? nativeImage.createFromPath(iconPath) : undefined;
 
     const win = new BrowserWindow({
       title: APP_NAME,
+      icon,
       x: bounds.x,
       y: bounds.y,
       width: bounds.width,
       height: bounds.height,
-      minWidth: WINDOW_LIMITS.MIN_WIDTH,
-      minHeight: WINDOW_LIMITS.MIN_HEIGHT,
-      maxWidth: WINDOW_LIMITS.MAX_WIDTH,
-      maxHeight: WINDOW_LIMITS.MAX_HEIGHT,
+      minWidth: initialMode === 'full' ? 760 : WINDOW_LIMITS.MIN_WIDTH,
+      minHeight: initialMode === 'full' ? 500 : WINDOW_LIMITS.MIN_HEIGHT,
       frame: false,
       transparent: true,
       backgroundColor: '#00000000',
       resizable: true,
       minimizable: true,
-      maximizable: false,
+      maximizable: true,
       fullscreenable: false,
-      alwaysOnTop: settings.pinned,
+      alwaysOnTop: initialMode === 'popup' ? settings.pinned : false,
       skipTaskbar: false,
       show: false,
       hasShadow: true,
@@ -120,7 +151,7 @@ export class AssistantWindowManager {
       }
     });
 
-    if (settings.pinned) {
+    if (initialMode === 'popup' && settings.pinned) {
       win.setAlwaysOnTop(true, 'floating');
     }
 
@@ -143,11 +174,12 @@ export class AssistantWindowManager {
     });
 
     win.once('ready-to-show', () => {
+      win.webContents.send(IPC_CHANNELS.WINDOW_MODE_CHANGED, this.mode);
       win.show();
       win.focus();
+      win.webContents.send(IPC_CHANNELS.WINDOW_SHOWN);
     });
 
-    // Keep hiding on close unless the user explicitly quits from tray/menu.
     win.on('close', (event) => {
       if (!this.isQuitting) {
         event.preventDefault();
@@ -169,46 +201,103 @@ export class AssistantWindowManager {
     return win;
   }
 
-  showNearCursor(reposition = true): BrowserWindow {
-    const win = this.getWindow() ?? this.create();
-
-    if (reposition) {
-      const settings = this.settingsManager.get();
-      const cursor = screen.getCursorScreenPoint();
-      const display = screen.getDisplayNearestPoint(cursor);
-      const currentBounds = win.getBounds();
-      const computed = computeFloatingBounds(
-        display.workArea,
-        cursor,
-        settings.windowWidthRatio,
-        settings.windowHeightRatio
-      );
-
-      // Keep user's resized width/height if valid, only clamp position to current monitor.
-      const width = clamp(
-        currentBounds.width || computed.width,
-        WINDOW_LIMITS.MIN_WIDTH,
-        Math.min(WINDOW_LIMITS.MAX_WIDTH, display.workArea.width - WINDOW_LIMITS.SCREEN_EDGE_MARGIN * 2)
-      );
-      const height = clamp(
-        currentBounds.height || computed.height,
-        WINDOW_LIMITS.MIN_HEIGHT,
-        Math.min(WINDOW_LIMITS.MAX_HEIGHT, display.workArea.height - WINDOW_LIMITS.SCREEN_EDGE_MARGIN * 2)
-      );
-
-      const minX = display.workArea.x + WINDOW_LIMITS.SCREEN_EDGE_MARGIN;
-      const maxX = display.workArea.x + display.workArea.width - width - WINDOW_LIMITS.SCREEN_EDGE_MARGIN;
-      const minY = display.workArea.y + WINDOW_LIMITS.SCREEN_EDGE_MARGIN;
-      const maxY = display.workArea.y + display.workArea.height - height - WINDOW_LIMITS.SCREEN_EDGE_MARGIN;
-
-      win.setBounds({
-        x: Math.round(clamp(cursor.x + 16, minX, Math.max(minX, maxX))),
-        y: Math.round(clamp(cursor.y + 16, minY, Math.max(minY, maxY))),
-        width: Math.round(width),
-        height: Math.round(height)
-      });
+  setMode(nextMode: ViewMode, reposition = true): ViewMode {
+    const win = this.getWindow();
+    if (!win) {
+      this.create(nextMode);
+      return nextMode;
     }
 
+    // Remember current geometry per mode so switching back & forth feels effortless.
+    if (win.isVisible()) {
+      const current = win.getBounds();
+      if (this.mode === 'full') {
+        if (!win.isMaximized()) this.savedFullBounds = current;
+      } else {
+        this.savedPopupBounds = current;
+      }
+    }
+
+    const modeChanged = this.mode !== nextMode;
+    this.mode = nextMode;
+
+    if (nextMode === 'full') {
+      win.setAlwaysOnTop(false);
+      win.setMinimumSize(760, 500);
+      win.setMaximumSize(0, 0);
+      if (reposition || modeChanged) {
+        const display = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
+        const target = this.savedFullBounds ?? computeFullBounds(display.workArea);
+        win.setBounds(target);
+      }
+    } else {
+      if (win.isMaximized()) {
+        win.unmaximize();
+      }
+      win.setMinimumSize(WINDOW_LIMITS.MIN_WIDTH, WINDOW_LIMITS.MIN_HEIGHT);
+      win.setMaximumSize(WINDOW_LIMITS.MAX_WIDTH, WINDOW_LIMITS.MAX_HEIGHT);
+      const settings = this.settingsManager.get();
+      if (reposition || modeChanged) {
+        const cursor = screen.getCursorScreenPoint();
+        const display = screen.getDisplayNearestPoint(cursor);
+        const base =
+          this.savedPopupBounds ??
+          computeFloatingBounds(
+            display.workArea,
+            cursor,
+            settings.windowWidthRatio,
+            settings.windowHeightRatio
+          );
+        const width = clamp(
+          base.width,
+          WINDOW_LIMITS.MIN_WIDTH,
+          Math.min(WINDOW_LIMITS.MAX_WIDTH, display.workArea.width - WINDOW_LIMITS.SCREEN_EDGE_MARGIN * 2)
+        );
+        const height = clamp(
+          base.height,
+          WINDOW_LIMITS.MIN_HEIGHT,
+          Math.min(WINDOW_LIMITS.MAX_HEIGHT, display.workArea.height - WINDOW_LIMITS.SCREEN_EDGE_MARGIN * 2)
+        );
+        const minX = display.workArea.x + WINDOW_LIMITS.SCREEN_EDGE_MARGIN;
+        const maxX = display.workArea.x + display.workArea.width - width - WINDOW_LIMITS.SCREEN_EDGE_MARGIN;
+        const minY = display.workArea.y + WINDOW_LIMITS.SCREEN_EDGE_MARGIN;
+        const maxY = display.workArea.y + display.workArea.height - height - WINDOW_LIMITS.SCREEN_EDGE_MARGIN;
+        win.setBounds({
+          x: Math.round(clamp(cursor.x + 16, minX, Math.max(minX, maxX))),
+          y: Math.round(clamp(cursor.y + 16, minY, Math.max(minY, maxY))),
+          width: Math.round(width),
+          height: Math.round(height)
+        });
+      }
+      win.setAlwaysOnTop(settings.pinned, settings.pinned ? 'floating' : 'normal');
+    }
+
+    if (!win.webContents.isDestroyed()) {
+      win.webContents.send(IPC_CHANNELS.WINDOW_MODE_CHANGED, nextMode);
+    }
+
+    return nextMode;
+  }
+
+  showFull(): BrowserWindow {
+    const win = this.getWindow() ?? this.create('full');
+    this.setMode('full', this.mode !== 'full');
+    this.bringToFront(win, false);
+    return win;
+  }
+
+  showNearCursor(reposition = true): BrowserWindow {
+    const win = this.getWindow() ?? this.create('popup');
+    if (this.mode !== 'popup') {
+      this.setMode('popup', reposition);
+    } else if (reposition) {
+      this.setMode('popup', true);
+    }
+    this.bringToFront(win, this.settingsManager.get().pinned);
+    return win;
+  }
+
+  private bringToFront(win: BrowserWindow, keepPinned: boolean): void {
     if (win.isMinimized()) {
       win.restore();
     }
@@ -217,10 +306,9 @@ export class AssistantWindowManager {
     win.focus();
     app.focus({ steal: true });
 
-    if (this.settingsManager.get().pinned) {
+    if (keepPinned) {
       win.setAlwaysOnTop(true, 'floating');
-    } else {
-      // Briefly elevate then drop so Windows always brings PopAI to the front even when unpinned.
+    } else if (this.mode === 'popup') {
       win.setAlwaysOnTop(true, 'floating');
       win.setAlwaysOnTop(false);
     }
@@ -236,8 +324,6 @@ export class AssistantWindowManager {
         win.webContents.send(IPC_CHANNELS.WINDOW_SHOWN);
       }
     }
-
-    return win;
   }
 
   hide(): void {
@@ -257,18 +343,16 @@ export class AssistantWindowManager {
   setPinned(pinned: boolean): boolean {
     this.settingsManager.update({ pinned });
     const win = this.getWindow();
-    if (win) {
+    if (win && this.mode === 'popup') {
       win.setAlwaysOnTop(pinned, pinned ? 'floating' : 'normal');
+    }
+    if (win && !win.webContents.isDestroyed()) {
       win.webContents.send(IPC_CHANNELS.WINDOW_PINNED_CHANGED, pinned);
     }
     return pinned;
   }
 
   getPinned(): boolean {
-    const win = this.getWindow();
-    if (win) {
-      return win.isAlwaysOnTop();
-    }
     return this.settingsManager.get().pinned;
   }
 
@@ -276,15 +360,22 @@ export class AssistantWindowManager {
     const win = this.getWindow();
     if (!win) return;
 
-    const settings = this.settingsManager.get();
-    const cursor = screen.getCursorScreenPoint();
-    const display = screen.getDisplayNearestPoint(cursor);
-    const bounds = computeFloatingBounds(
-      display.workArea,
-      cursor,
-      settings.windowWidthRatio,
-      settings.windowHeightRatio
-    );
-    win.setBounds(bounds);
+    const display = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
+    if (this.mode === 'full') {
+      this.savedFullBounds = null;
+      win.setBounds(computeFullBounds(display.workArea));
+    } else {
+      this.savedPopupBounds = null;
+      const settings = this.settingsManager.get();
+      const cursor = screen.getCursorScreenPoint();
+      win.setBounds(
+        computeFloatingBounds(
+          display.workArea,
+          cursor,
+          settings.windowWidthRatio,
+          settings.windowHeightRatio
+        )
+      );
+    }
   }
 }

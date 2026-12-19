@@ -1,5 +1,19 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Eye, EyeOff, HardDrive, KeyRound, ScanText, Sparkles } from 'lucide-react';
+import {
+  ChevronDown,
+  Code2,
+  Eye,
+  EyeOff,
+  HardDrive,
+  KeyRound,
+  Lightbulb,
+  Minus,
+  PanelLeftOpen,
+  PictureInPicture2,
+  ScanText,
+  Sparkles,
+  X
+} from 'lucide-react';
 import {
   APP_NAME,
   APP_TAGLINE,
@@ -18,7 +32,8 @@ import type {
   OllamaStatus,
   QuickAction,
   ResponseStyle,
-  ShortcutStatus
+  ShortcutStatus,
+  ViewMode
 } from '@shared/types';
 import {
   ACTIONS_BY_KIND,
@@ -29,6 +44,7 @@ import { isOfflineCrisisError } from '@shared/utils/offlineFallback';
 import { CaptureMenu } from './components/CaptureMenu';
 import { ChatMessageItem } from './components/ChatMessageItem';
 import { ContextPreview } from './components/ContextPreview';
+import { FullSidebar } from './components/FullSidebar';
 import { Header } from './components/Header';
 import { HistoryDrawer } from './components/HistoryDrawer';
 import { InputBar } from './components/InputBar';
@@ -68,6 +84,8 @@ export function App(): React.JSX.Element {
 
   const [showSettings, setShowSettings] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
+  const [viewMode, setViewMode] = useState<ViewMode>('full');
+  const [sidebarOpen, setSidebarOpen] = useState(true);
   const [incognito, setIncognito] = useState(false);
   const [showModelPicker, setShowModelPicker] = useState(false);
   const [modelPickerVisionOnly, setModelPickerVisionOnly] = useState(false);
@@ -307,12 +325,14 @@ export function App(): React.JSX.Element {
       if (loaded.provider === 'openrouter' && loaded.defaultModel) {
         lastOnlineModelRef.current = loaded.defaultModel;
       }
-      const [isPinned, cred, sc] = await Promise.all([
+      const [isPinned, mode, cred, sc] = await Promise.all([
         window.popai.getPinned(),
+        window.popai.getViewMode(),
         window.popai.getCredentialStatus('openrouter'),
         window.popai.getShortcutStatus()
       ]);
       setPinned(isPinned);
+      setViewMode(mode);
       setCredentialStatus(cred);
       setShortcutStatus(sc);
       await refreshConversations();
@@ -325,6 +345,7 @@ export function App(): React.JSX.Element {
     void init();
 
     const unsubPin = window.popai.onPinnedChanged((p) => setPinned(p));
+    const unsubMode = window.popai.onViewModeChanged((m) => setViewMode(m));
     const unsubShown = window.popai.onWindowShown(() => setFocusTrigger((n) => n + 1));
     const unsubCtx = window.popai.onContextUpdated(({ items, notice }) => {
       if (items.length > 0) {
@@ -396,6 +417,7 @@ export function App(): React.JSX.Element {
 
     return () => {
       unsubPin();
+      unsubMode();
       unsubShown();
       unsubCtx();
       unsubStream();
@@ -734,28 +756,140 @@ export function App(): React.JSX.Element {
   };
 
   const hasApiKey = Boolean(credentialStatus?.hasKey);
+  const isFull = viewMode === 'full';
+  const shortModel = settings.defaultModel.includes('/')
+    ? settings.defaultModel.split('/').slice(1).join('/').replace(':free', ' · free')
+    : settings.defaultModel;
+
+  const handleSetViewMode = (mode: ViewMode): void => {
+    setViewMode(mode);
+    void window.popai.setViewMode(mode);
+  };
 
   return (
     <div
-      className="popai-shell"
+      className={`popai-shell ${isFull ? '!flex-row' : ''}`}
       style={incognito ? { borderColor: 'rgba(192, 132, 252, 0.45)' } : undefined}
     >
-      <Header
-        modelLabel={settings.defaultModel}
-        provider={settings.provider}
-        connectionStatus={connectionStatus}
-        hasApiKey={hasApiKey}
-        pinned={pinned}
-        showHistory={showHistory}
-        incognito={incognito}
-        onToggleIncognito={handleToggleIncognito}
-        onTogglePin={() => void window.popai.setPinned(!pinned)}
-        onNewChat={handleNewChat}
-        onToggleHistory={() => setShowHistory((v) => !v)}
-        onOpenSettings={() => setShowSettings(true)}
-        onMinimize={() => void window.popai.minimizeWindow()}
-        onClose={() => void window.popai.closeWindow()}
-      />
+      {isFull && sidebarOpen && (
+        <FullSidebar
+          conversations={conversations}
+          activeId={activeConvId}
+          provider={settings.provider}
+          incognito={incognito}
+          theme={settings.theme}
+          onSelectConversation={(id) => void handleSelectConversation(id)}
+          onNewChat={handleNewChat}
+          onDeleteConversation={(id) => void handleDeleteConversation(id)}
+          onToggleIncognito={handleToggleIncognito}
+          onSwitchToPopup={() => handleSetViewMode('popup')}
+          onToggleTheme={() =>
+            void handleUpdateSettings({ theme: settings.theme === 'dark' ? 'light' : 'dark' })
+          }
+          onOpenSettings={() => setShowSettings(true)}
+          onCollapse={() => setSidebarOpen(false)}
+        />
+      )}
+
+      <div className="flex-1 min-w-0 h-full flex flex-col overflow-hidden">
+        {isFull ? (
+          <header
+            className="app-drag flex items-center justify-between px-4 py-2.5 shrink-0 select-none"
+            style={{
+              background: 'var(--bg-shell)',
+              borderBottom: '1px solid var(--border-subtle)'
+            }}
+          >
+            <div className="app-no-drag flex items-center gap-2 min-w-0">
+              {!sidebarOpen && (
+                <button
+                  type="button"
+                  onClick={() => setSidebarOpen(true)}
+                  title="Open sidebar"
+                  aria-label="Open sidebar"
+                  className="w-7 h-7 rounded-lg flex items-center justify-center cursor-pointer hover:bg-white/5"
+                  style={{ color: 'var(--text-secondary)' }}
+                >
+                  <PanelLeftOpen size={15} />
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={() => openModelPicker(false)}
+                className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[13px] font-semibold transition-colors cursor-pointer hover:bg-white/5 max-w-[300px]"
+                style={{ color: 'var(--text-primary)' }}
+                title="Switch model (Ctrl+K)"
+              >
+                <span className="truncate">{shortModel || 'Select model'}</span>
+                <ChevronDown size={14} style={{ color: 'var(--text-muted)' }} className="shrink-0" />
+              </button>
+
+              {settings.provider === 'ollama' && (
+                <span
+                  className="text-[10px] px-1.5 py-0.5 rounded-full font-semibold shrink-0"
+                  style={{
+                    background: 'rgba(52, 211, 153, 0.14)',
+                    color: 'var(--success)'
+                  }}
+                >
+                  LOCAL
+                </span>
+              )}
+            </div>
+
+            <div className="app-no-drag flex items-center gap-1 shrink-0">
+              <button
+                type="button"
+                onClick={() => handleSetViewMode('popup')}
+                title="Switch to compact Pop-Up (Ctrl+Shift+Space)"
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] cursor-pointer hover:bg-white/5"
+                style={{ color: 'var(--text-secondary)' }}
+              >
+                <PictureInPicture2 size={13} />
+                <span>Pop-Up</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => void window.popai.minimizeWindow()}
+                title="Minimize"
+                aria-label="Minimize"
+                className="w-7 h-7 rounded-lg flex items-center justify-center cursor-pointer hover:bg-white/5"
+                style={{ color: 'var(--text-secondary)' }}
+              >
+                <Minus size={14} />
+              </button>
+              <button
+                type="button"
+                onClick={() => void window.popai.closeWindow()}
+                title="Hide PopAI (keeps running in tray)"
+                aria-label="Hide PopAI"
+                className="w-7 h-7 rounded-lg flex items-center justify-center cursor-pointer hover:bg-red-500/15"
+                style={{ color: 'var(--text-secondary)' }}
+              >
+                <X size={15} />
+              </button>
+            </div>
+          </header>
+        ) : (
+          <Header
+            modelLabel={settings.defaultModel}
+            provider={settings.provider}
+            connectionStatus={connectionStatus}
+            hasApiKey={hasApiKey}
+            pinned={pinned}
+            showHistory={showHistory}
+            incognito={incognito}
+            onToggleIncognito={handleToggleIncognito}
+            onExpandFull={() => handleSetViewMode('full')}
+            onTogglePin={() => void window.popai.setPinned(!pinned)}
+            onNewChat={handleNewChat}
+            onToggleHistory={() => setShowHistory((v) => !v)}
+            onOpenSettings={() => setShowSettings(true)}
+            onMinimize={() => void window.popai.minimizeWindow()}
+            onClose={() => void window.popai.closeWindow()}
+          />
+        )}
 
       {settings.provider === 'ollama' && (
         <div
@@ -804,54 +938,95 @@ export function App(): React.JSX.Element {
       )}
 
       {settings.showContextPreview && (
-        <ContextPreview
-          items={contexts}
-          notice={contextNotice}
-          ocrRunningId={ocrRunningId}
-          onRemove={(id) => setContexts((prev) => prev.filter((c) => c.id !== id))}
-          onClearAll={() => setContexts([])}
-          onRunOcr={(item) => void handleRunOcr(item)}
-          onAddManualContext={handleAddManualContext}
-          onPasteFromClipboard={() => void handlePasteFromClipboard()}
-          onDismissNotice={() => setContextNotice(null)}
-        />
+        <div className={isFull ? 'w-full max-w-[780px] mx-auto px-4 pt-2' : ''}>
+          <ContextPreview
+            items={contexts}
+            notice={contextNotice}
+            ocrRunningId={ocrRunningId}
+            onRemove={(id) => setContexts((prev) => prev.filter((c) => c.id !== id))}
+            onClearAll={() => setContexts([])}
+            onRunOcr={(item) => void handleRunOcr(item)}
+            onAddManualContext={handleAddManualContext}
+            onPasteFromClipboard={() => void handlePasteFromClipboard()}
+            onDismissNotice={() => setContextNotice(null)}
+          />
+        </div>
       )}
 
       {/* Main Chat Area */}
-      <main className="flex-1 overflow-y-auto px-3 py-3 flex flex-col gap-3">
+      <main className="flex-1 overflow-y-auto px-3 py-3 flex flex-col">
+        <div className={`flex flex-col gap-3 flex-1 ${isFull ? 'w-full max-w-[780px] mx-auto px-2 py-4' : ''}`}>
         {messages.length === 0 ? (
-          <div className="flex-1 flex flex-col items-center justify-center text-center px-3 gap-3 my-auto">
+          <div className="flex-1 flex flex-col items-center justify-center text-center px-3 gap-4 my-auto">
             <div
-              className="w-10 h-10 rounded-2xl flex items-center justify-center"
+              className={`${isFull ? 'w-12 h-12 rounded-2xl' : 'w-10 h-10 rounded-2xl'} flex items-center justify-center`}
               style={{
                 background: 'var(--accent-soft)',
                 border: '1px solid rgba(99, 102, 241, 0.3)',
                 color: 'var(--accent)'
               }}
             >
-              <Sparkles size={19} />
+              <Sparkles size={isFull ? 23 : 19} />
             </div>
             <div>
-              <h1 className="text-[15px] font-semibold m-0" style={{ color: 'var(--text-primary)' }}>
-                {APP_NAME}
+              <h1
+                className={`${isFull ? 'text-[22px]' : 'text-[15px]'} font-semibold m-0`}
+                style={{ color: 'var(--text-primary)' }}
+              >
+                {isFull ? 'How can I help you today?' : APP_NAME}
               </h1>
-              <p className="text-[11.5px] mt-1 m-0" style={{ color: 'var(--text-muted)' }}>
+              <p className={`${isFull ? 'text-[13px]' : 'text-[11.5px]'} mt-1 m-0`} style={{ color: 'var(--text-muted)' }}>
                 {APP_TAGLINE}
               </p>
             </div>
-            <p className="text-[11.5px] leading-relaxed m-0 max-w-[260px]" style={{ color: 'var(--text-secondary)' }}>
-              Highlight text anywhere and press{' '}
-              <kbd
-                className="px-1.5 py-0.5 rounded text-[10px] font-mono"
-                style={{
-                  background: 'var(--bg-elevated)',
-                  border: '1px solid var(--border-strong)'
-                }}
-              >
-                Ctrl+Shift+Space
-              </kbd>{' '}
-              or attach a screenshot below.
-            </p>
+
+            {isFull ? (
+              <div className="grid grid-cols-2 gap-2.5 w-full max-w-[560px] text-left mt-1">
+                <StarterCard
+                  icon={<Code2 size={15} style={{ color: 'var(--accent)' }} />}
+                  title="Debug code or error"
+                  subtitle="Paste a snippet or stack trace"
+                  onClick={() => setInput('Help me debug this code and explain the root cause:\n\n')}
+                />
+                <StarterCard
+                  icon={<Lightbulb size={15} style={{ color: 'var(--warning)' }} />}
+                  title="Explain simply (Tutor)"
+                  subtitle="Intuition first, then technical depth"
+                  onClick={() => {
+                    void handleUpdateSettings({ responseStyle: 'tutor' });
+                    setInput('Explain this concept simply first, then technically: ');
+                  }}
+                />
+                <StarterCard
+                  icon={<ScanText size={15} style={{ color: '#38bdf8' }} />}
+                  title="Capture screen region"
+                  subtitle="Analyze diagrams, slides, or UI"
+                  onClick={() => void handleCaptureRegion()}
+                />
+                <StarterCard
+                  icon={<HardDrive size={15} style={{ color: 'var(--success)' }} />}
+                  title="Run offline with Ollama"
+                  subtitle="100% local on your PC"
+                  onClick={() =>
+                    void triggerOllamaFallbackPrompt('Switch to offline local models on your PC?')
+                  }
+                />
+              </div>
+            ) : (
+              <p className="text-[11.5px] leading-relaxed m-0 max-w-[260px]" style={{ color: 'var(--text-secondary)' }}>
+                Highlight text anywhere and press{' '}
+                <kbd
+                  className="px-1.5 py-0.5 rounded text-[10px] font-mono"
+                  style={{
+                    background: 'var(--bg-elevated)',
+                    border: '1px solid var(--border-strong)'
+                  }}
+                >
+                  Ctrl+Shift+Space
+                </kbd>{' '}
+                or attach a screenshot below.
+              </p>
+            )}
 
             {!hasApiKey && settings.provider === 'openrouter' && (
               <div className="flex flex-col items-center gap-2">
@@ -864,17 +1039,19 @@ export function App(): React.JSX.Element {
                   <KeyRound size={12.5} />
                   Add OpenRouter API Key
                 </button>
-                <button
-                  type="button"
-                  onClick={() =>
-                    void triggerOllamaFallbackPrompt('Switch to offline local models on your PC?')
-                  }
-                  className="inline-flex items-center gap-1 text-[10.5px] hover:underline cursor-pointer"
-                  style={{ color: 'var(--success)' }}
-                >
-                  <HardDrive size={11} />
-                  Or use local Ollama offline
-                </button>
+                {!isFull && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void triggerOllamaFallbackPrompt('Switch to offline local models on your PC?')
+                    }
+                    className="inline-flex items-center gap-1 text-[10.5px] hover:underline cursor-pointer"
+                    style={{ color: 'var(--success)' }}
+                  >
+                    <HardDrive size={11} />
+                    Or use local Ollama offline
+                  </button>
+                )}
               </div>
             )}
           </div>
@@ -922,8 +1099,10 @@ export function App(): React.JSX.Element {
           </>
         )}
         <div ref={chatEndRef} />
+        </div>
       </main>
 
+      <div className={isFull ? 'w-full max-w-[780px] mx-auto px-2 pb-1' : ''}>
       {/* Explicit Permission Offline Fallback Prompt */}
       {ollamaFallback && (
         <OfflineFallbackPrompt
@@ -993,6 +1172,8 @@ export function App(): React.JSX.Element {
         onOpenModelPicker={() => openModelPicker(false)}
         onCycleResponseStyle={handleCycleResponseStyle}
       />
+      </div>
+      </div>
 
       {showModelPicker && (
         <ModelPicker
@@ -1084,5 +1265,47 @@ export function App(): React.JSX.Element {
         />
       )}
     </div>
+  );
+}
+
+function StarterCard({
+  icon,
+  title,
+  subtitle,
+  onClick
+}: {
+  icon: React.ReactNode;
+  title: string;
+  subtitle: string;
+  onClick: () => void;
+}): React.JSX.Element {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="flex flex-col gap-1 p-3 rounded-xl text-left transition-colors cursor-pointer"
+      style={{
+        background: 'var(--bg-surface)',
+        border: '1px solid var(--border-subtle)'
+      }}
+      onMouseEnter={(e) => {
+        e.currentTarget.style.borderColor = 'var(--accent)';
+        e.currentTarget.style.background = 'var(--bg-elevated)';
+      }}
+      onMouseLeave={(e) => {
+        e.currentTarget.style.borderColor = 'var(--border-subtle)';
+        e.currentTarget.style.background = 'var(--bg-surface)';
+      }}
+    >
+      <div className="flex items-center gap-2">
+        {icon}
+        <span className="text-[12.5px] font-medium" style={{ color: 'var(--text-primary)' }}>
+          {title}
+        </span>
+      </div>
+      <span className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
+        {subtitle}
+      </span>
+    </button>
   );
 }
