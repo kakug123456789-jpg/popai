@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Eye, EyeOff, KeyRound, ScanText, Sparkles } from 'lucide-react';
+import { Eye, EyeOff, HardDrive, KeyRound, ScanText, Sparkles } from 'lucide-react';
 import {
   APP_NAME,
   APP_TAGLINE,
@@ -15,6 +15,7 @@ import type {
   ContextItem,
   Conversation,
   CredentialStatus,
+  OllamaStatus,
   QuickAction,
   ResponseStyle,
   ShortcutStatus
@@ -24,6 +25,7 @@ import {
   FOLLOW_UP_SUGGESTIONS,
   classifyContextText
 } from '@shared/utils/contextClassifier';
+import { isOfflineCrisisError } from '@shared/utils/offlineFallback';
 import { CaptureMenu } from './components/CaptureMenu';
 import { ChatMessageItem } from './components/ChatMessageItem';
 import { ContextPreview } from './components/ContextPreview';
@@ -31,6 +33,7 @@ import { Header } from './components/Header';
 import { HistoryDrawer } from './components/HistoryDrawer';
 import { InputBar } from './components/InputBar';
 import { ModelPicker } from './components/ModelPicker';
+import { OfflineFallbackPrompt } from './components/OfflineFallbackPrompt';
 import { QuickActions } from './components/QuickActions';
 import { SettingsModal } from './components/SettingsModal';
 
@@ -70,11 +73,18 @@ export function App(): React.JSX.Element {
   const [modelPickerVisionOnly, setModelPickerVisionOnly] = useState(false);
   const [showCaptureMenu, setShowCaptureMenu] = useState(false);
 
+  const [ollamaFallback, setOllamaFallback] = useState<{
+    reason: string;
+    status: OllamaStatus | null;
+    checking: boolean;
+  } | null>(null);
+
   const chatEndRef = useRef<HTMLDivElement | null>(null);
   const activeConvIdRef = useRef<string | null>(null);
   const streamingMsgIdRef = useRef<string | null>(null);
   const settingsRef = useRef<AppSettings>(DEFAULT_SETTINGS);
   const incognitoRef = useRef(false);
+  const pendingRetryRef = useRef<{ prompt: string; contexts: ContextItem[] } | null>(null);
 
   activeConvIdRef.current = activeConvId;
   settingsRef.current = settings;
@@ -257,6 +267,26 @@ export function App(): React.JSX.Element {
     openModelPicker
   ]);
 
+  const triggerOllamaFallbackPrompt = useCallback(async (reason: string) => {
+    setOllamaFallback({ reason, status: null, checking: true });
+    try {
+      const status = await window.popai.getOllamaStatus(settingsRef.current.ollamaBaseUrl);
+      setOllamaFallback({ reason, status, checking: false });
+    } catch {
+      setOllamaFallback({
+        reason,
+        status: {
+          running: false,
+          baseUrl: settingsRef.current.ollamaBaseUrl,
+          models: [],
+          error: 'Could not check local Ollama status.',
+          checkedAt: Date.now()
+        },
+        checking: false
+      });
+    }
+  }, []);
+
   // Boot sequence
   useEffect(() => {
     const init = async (): Promise<void> => {
@@ -264,7 +294,7 @@ export function App(): React.JSX.Element {
       setSettings(loaded);
       const [isPinned, cred, sc] = await Promise.all([
         window.popai.getPinned(),
-        window.popai.getCredentialStatus(loaded.provider),
+        window.popai.getCredentialStatus('openrouter'),
         window.popai.getShortcutStatus()
       ]);
       setPinned(isPinned);
@@ -272,7 +302,7 @@ export function App(): React.JSX.Element {
       setShortcutStatus(sc);
       await refreshConversations();
       void refreshModels(loaded.provider);
-      if (cred.hasKey) {
+      if (loaded.provider === 'ollama' || cred.hasKey) {
         const status = await window.popai.checkConnection(loaded.provider);
         setConnectionStatus(status);
       }
@@ -330,6 +360,15 @@ export function App(): React.JSX.Element {
           }
           return next;
         });
+
+        // Never switch silently: ask explicit user permission to move to local Ollama during an online crisis.
+        if (
+          settingsRef.current.provider === 'openrouter' &&
+          settingsRef.current.suggestOllamaFallback &&
+          isOfflineCrisisError(event.error, event.code)
+        ) {
+          void triggerOllamaFallbackPrompt(event.error);
+        }
       }
     });
 
@@ -339,11 +378,18 @@ export function App(): React.JSX.Element {
       unsubCtx();
       unsubStream();
     };
-  }, [refreshConversations, refreshModels]);
+  }, [refreshConversations, refreshModels, triggerOllamaFallbackPrompt]);
 
   const handleUpdateSettings = async (partial: Partial<AppSettings>): Promise<void> => {
+    const prevProvider = settingsRef.current.provider;
     const next = await window.popai.updateSettings(partial);
     setSettings(next);
+    if (partial.provider && partial.provider !== prevProvider) {
+      setOllamaFallback(null);
+      void refreshModels(partial.provider);
+      const status = await window.popai.checkConnection(partial.provider);
+      setConnectionStatus(status);
+    }
   };
 
   const handleCycleResponseStyle = (): void => {
@@ -373,15 +419,30 @@ export function App(): React.JSX.Element {
   const sendMessageText = async (
     rawPrompt: string,
     attachedContexts: ContextItem[],
-    baseMessages?: ChatMessage[]
+    baseMessages?: ChatMessage[],
+    override?: { provider: AIProviderId; model: string }
   ): Promise<void> => {
     const prompt = rawPrompt.trim();
     if (!prompt || activeRequestId) return;
 
-    if (!credentialStatus?.hasKey) {
-      setShowSettings(true);
-      setContextNotice('Add your OpenRouter API key in Settings to start chatting.');
+    const targetProvider = override?.provider ?? settingsRef.current.provider;
+    const targetModel = override?.model ?? settingsRef.current.defaultModel;
+
+    if (targetProvider !== 'ollama' && !credentialStatus?.hasKey) {
+      if (settingsRef.current.suggestOllamaFallback) {
+        pendingRetryRef.current = { prompt, contexts: attachedContexts };
+        void triggerOllamaFallbackPrompt('No OpenRouter API key is configured.');
+      } else {
+        setShowSettings(true);
+        setContextNotice('Add your OpenRouter API key in Settings to start chatting.');
+      }
       return;
+    }
+
+    if (targetProvider === 'openrouter') {
+      pendingRetryRef.current = { prompt, contexts: attachedContexts };
+    } else {
+      pendingRetryRef.current = null;
     }
 
     let convId = activeConvIdRef.current;
@@ -394,8 +455,8 @@ export function App(): React.JSX.Element {
         await window.popai.createConversation({
           id: convId,
           title,
-          model: settings.defaultModel,
-          provider: settings.provider
+          model: targetModel,
+          provider: targetProvider
         });
         await refreshConversations();
       }
@@ -415,7 +476,7 @@ export function App(): React.JSX.Element {
       conversationId: convId,
       role: 'assistant',
       content: '',
-      model: settings.defaultModel,
+      model: targetModel,
       createdAt: Date.now() + 1,
       isStreaming: true
     };
@@ -442,8 +503,8 @@ export function App(): React.JSX.Element {
     const result = await window.popai.sendChat({
       requestId,
       conversationId: convId,
-      provider: settings.provider,
-      model: settings.defaultModel,
+      provider: targetProvider,
+      model: targetModel,
       messages: nextHistory.map((m) => ({
         role: m.role,
         content: m.content,
@@ -465,7 +526,39 @@ export function App(): React.JSX.Element {
             : m
         )
       );
+      if (
+        targetProvider === 'openrouter' &&
+        settingsRef.current.suggestOllamaFallback &&
+        isOfflineCrisisError(result.error)
+      ) {
+        void triggerOllamaFallbackPrompt(result.error || 'Online AI is unavailable.');
+      }
     }
+  };
+
+  const handleAllowOllamaSwitch = async (modelId: string, retryLast: boolean): Promise<void> => {
+    const pending = pendingRetryRef.current;
+    setOllamaFallback(null);
+    await handleUpdateSettings({
+      provider: 'ollama',
+      ollamaDefaultModel: modelId,
+      defaultModel: modelId
+    });
+    if (retryLast && pending) {
+      pendingRetryRef.current = null;
+      void sendMessageText(pending.prompt, pending.contexts, undefined, {
+        provider: 'ollama',
+        model: modelId
+      });
+    }
+  };
+
+  const handleSwitchBackToOpenRouter = async (): Promise<void> => {
+    setOllamaFallback(null);
+    await handleUpdateSettings({
+      provider: 'openrouter',
+      defaultModel: DEFAULT_SETTINGS.defaultModel
+    });
   };
 
   const handleSend = (): void => {
@@ -579,6 +672,7 @@ export function App(): React.JSX.Element {
     >
       <Header
         modelLabel={settings.defaultModel}
+        provider={settings.provider}
         connectionStatus={connectionStatus}
         hasApiKey={hasApiKey}
         pinned={pinned}
@@ -592,6 +686,29 @@ export function App(): React.JSX.Element {
         onMinimize={() => void window.popai.minimizeWindow()}
         onClose={() => void window.popai.closeWindow()}
       />
+
+      {settings.provider === 'ollama' && (
+        <div
+          className="px-3 py-1 flex items-center justify-between gap-2 text-[10.5px] shrink-0 animate-fade-in"
+          style={{
+            background: 'rgba(52, 211, 153, 0.1)',
+            borderBottom: '1px solid rgba(52, 211, 153, 0.25)',
+            color: 'var(--success)'
+          }}
+        >
+          <span className="inline-flex items-center gap-1.5 font-medium truncate">
+            <HardDrive size={11} className="shrink-0" />
+            Local Ollama — offline on your PC
+          </span>
+          <button
+            type="button"
+            onClick={() => void handleSwitchBackToOpenRouter()}
+            className="shrink-0 underline cursor-pointer opacity-90 hover:opacity-100"
+          >
+            Back online
+          </button>
+        </div>
+      )}
 
       {incognito && (
         <div
@@ -666,16 +783,29 @@ export function App(): React.JSX.Element {
               or attach a screenshot below.
             </p>
 
-            {!hasApiKey && (
-              <button
-                type="button"
-                onClick={() => setShowSettings(true)}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[11.5px] font-medium text-white cursor-pointer"
-                style={{ background: 'var(--accent)' }}
-              >
-                <KeyRound size={12.5} />
-                Add OpenRouter API Key
-              </button>
+            {!hasApiKey && settings.provider === 'openrouter' && (
+              <div className="flex flex-col items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowSettings(true)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[11.5px] font-medium text-white cursor-pointer"
+                  style={{ background: 'var(--accent)' }}
+                >
+                  <KeyRound size={12.5} />
+                  Add OpenRouter API Key
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    void triggerOllamaFallbackPrompt('Switch to offline local models on your PC?')
+                  }
+                  className="inline-flex items-center gap-1 text-[10.5px] hover:underline cursor-pointer"
+                  style={{ color: 'var(--success)' }}
+                >
+                  <HardDrive size={11} />
+                  Or use local Ollama offline
+                </button>
+              </div>
             )}
           </div>
         ) : (
@@ -723,6 +853,20 @@ export function App(): React.JSX.Element {
         )}
         <div ref={chatEndRef} />
       </main>
+
+      {/* Explicit Permission Offline Fallback Prompt */}
+      {ollamaFallback && (
+        <OfflineFallbackPrompt
+          reason={ollamaFallback.reason}
+          status={ollamaFallback.status}
+          checking={ollamaFallback.checking}
+          preferredModel={settings.ollamaDefaultModel}
+          hasPendingPrompt={Boolean(pendingRetryRef.current)}
+          onAllowSwitch={(modelId, retryLast) => void handleAllowOllamaSwitch(modelId, retryLast)}
+          onRetryCheck={() => void triggerOllamaFallbackPrompt(ollamaFallback.reason)}
+          onDismiss={() => setOllamaFallback(null)}
+        />
+      )}
 
       {/* Vision Model Guardrail */}
       {showVisionWarning && (

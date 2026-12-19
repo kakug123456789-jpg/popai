@@ -21,6 +21,7 @@ Summon PopAI from anywhere with **`Ctrl + Shift + Space`** to explain selected t
 - **Response Style Modes**: Switch between **Concise**, **Balanced**, **Detailed**, and **Tutor** (beginner-friendly first, then technical) right from the input bar.
 - **Zero-Mouse Shortcuts**: `Ctrl+K` (Model picker), `Ctrl+N` (New chat), `Ctrl+H` (History), `Ctrl+I` (Incognito mode), `Ctrl+,` (Settings), `↑` (Recall last prompt), `Esc` (Close / Stop / Hide).
 - **Strict Incognito Mode**: One-click header toggle (`Ctrl+I`) starts an isolated ephemeral chat session that never writes to SQLite and clears completely when exited.
+- **Offline Backup via Local Ollama**: When online AI is unreachable, rate-limited, or has no API key, PopAI **asks your explicit permission** before switching to local models running on your PC via Ollama (`http://127.0.0.1:11434`).
 - **Quick Actions & Copy Code**: Context-aware action pills, one-click clipboard context attach, per-block code copy buttons, and one-click error recovery (*Switch model* / *Open Settings*).
 - **Privacy First**: No background screen monitoring, no silent captures, explicit preview before sending, and raw screenshot blobs are never stored in SQLite.
 

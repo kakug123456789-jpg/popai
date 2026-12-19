@@ -10,10 +10,11 @@ import {
   X
 } from 'lucide-react';
 import { APP_NAME } from '@shared/constants/defaults';
-import type { ConnectionStatus } from '@shared/types';
+import type { AIProviderId, ConnectionStatus } from '@shared/types';
 
 interface HeaderProps {
   modelLabel: string;
+  provider?: AIProviderId;
   connectionStatus: ConnectionStatus | null;
   hasApiKey: boolean;
   pinned: boolean;
@@ -30,6 +31,7 @@ interface HeaderProps {
 
 export function Header({
   modelLabel,
+  provider = 'openrouter',
   connectionStatus,
   hasApiKey,
   pinned,
@@ -43,17 +45,24 @@ export function Header({
   onMinimize,
   onClose
 }: HeaderProps): React.JSX.Element {
-  const statusColor = !hasApiKey
-    ? 'var(--warning)'
-    : connectionStatus?.ok
+  const isLocal = provider === 'ollama';
+  const statusColor = isLocal
+    ? connectionStatus?.ok !== false
       ? 'var(--success)'
-      : connectionStatus === null
-        ? 'var(--text-muted)'
-        : 'var(--danger)';
+      : 'var(--danger)'
+    : !hasApiKey
+      ? 'var(--warning)'
+      : connectionStatus?.ok
+        ? 'var(--success)'
+        : connectionStatus === null
+          ? 'var(--text-muted)'
+          : 'var(--danger)';
 
-  const statusTitle = !hasApiKey
-    ? 'No API key set — click Settings'
-    : connectionStatus?.message || 'Ready';
+  const statusTitle = isLocal
+    ? connectionStatus?.message || 'Running locally via Ollama (offline)'
+    : !hasApiKey
+      ? 'No API key set — click Settings'
+      : connectionStatus?.message || 'Ready';
 
   const shortModel = modelLabel.includes('/')
     ? modelLabel.split('/').slice(1).join('/')
@@ -86,8 +95,20 @@ export function Header({
             style={{ background: statusColor }}
             title={statusTitle}
           />
+          {isLocal && (
+            <span
+              className="text-[9px] px-1 py-0.2 rounded font-semibold shrink-0"
+              style={{
+                background: 'rgba(52, 211, 153, 0.14)',
+                color: 'var(--success)'
+              }}
+              title="Running 100% locally via Ollama"
+            >
+              LOCAL
+            </span>
+          )}
           <span
-            className="text-[10.5px] truncate max-w-[110px]"
+            className="text-[10.5px] truncate max-w-[100px]"
             style={{ color: 'var(--text-muted)' }}
             title={modelLabel}
           >

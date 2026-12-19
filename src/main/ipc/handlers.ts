@@ -6,7 +6,7 @@ import type {
   ChatMessage,
   ChatSendRequest
 } from '@shared/types';
-import { getAIProvider } from '../ai/registry';
+import { configureProviderSettings, getAIProvider, getOllamaProvider } from '../ai/registry';
 import type { ContextManager } from '../context/contextManager';
 import type { PopAIDatabase } from '../database/database';
 import type { CredentialManager } from '../security/credentialManager';
@@ -24,7 +24,7 @@ export interface IpcDependencies {
   onShortcutTrigger: () => Promise<void>;
 }
 
-const VALID_PROVIDERS = new Set<AIProviderId>(['openrouter', 'gemini', 'groq']);
+const VALID_PROVIDERS = new Set<AIProviderId>(['openrouter', 'ollama', 'gemini', 'groq']);
 
 function assertProvider(value: unknown): AIProviderId {
   if (typeof value === 'string' && VALID_PROVIDERS.has(value as AIProviderId)) {
@@ -52,6 +52,9 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
   } = deps;
 
   const activeControllers = new Map<string, AbortController>();
+
+  // Wire dynamic Ollama base URL into provider registry so Settings updates apply immediately.
+  configureProviderSettings(() => settingsManager.get().ollamaBaseUrl);
 
   // --- Window Controls ---
   ipcMain.handle(IPC_CHANNELS.WINDOW_CLOSE, () => {
@@ -178,7 +181,8 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
     const providerId = assertProvider(providerInput);
     try {
       const provider = getAIProvider(providerId);
-      const apiKey = credentialManager.getApiKey(providerId) ?? '';
+      const apiKey =
+        providerId === 'ollama' ? '' : (credentialManager.getApiKey(providerId) ?? '');
       return await provider.checkConnection(apiKey);
     } catch (error) {
       return {
@@ -190,6 +194,11 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
     }
   });
 
+  ipcMain.handle(IPC_CHANNELS.OLLAMA_STATUS, async (_event, overrideUrl: unknown) => {
+    const url = typeof overrideUrl === 'string' && overrideUrl.trim() ? overrideUrl.trim() : undefined;
+    return getOllamaProvider().getStatus(url);
+  });
+
   ipcMain.handle(IPC_CHANNELS.AI_CHAT_SEND, async (event, rawReq: unknown) => {
     const req = rawReq as ChatSendRequest;
     if (!req || typeof req !== 'object' || !req.requestId || !req.model) {
@@ -197,11 +206,13 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
     }
 
     const providerId = assertProvider(req.provider);
-    const apiKey = credentialManager.getApiKey(providerId);
-    if (!apiKey) {
+    // Ollama runs locally on the user's PC and requires no API key.
+    const apiKey =
+      providerId === 'ollama' ? '' : (credentialManager.getApiKey(providerId) ?? '');
+    if (providerId !== 'ollama' && !apiKey) {
       return {
         started: false,
-        error: `No ${providerId} API key configured. Open Settings to add your key securely.`
+        error: `No ${providerId} API key configured. Open Settings to add your key securely, or switch to local Ollama.`
       };
     }
 

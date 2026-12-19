@@ -1,4 +1,4 @@
-export type AIProviderId = 'openrouter' | 'gemini' | 'groq';
+export type AIProviderId = 'openrouter' | 'ollama' | 'gemini' | 'groq';
 
 export type ContextSourceType =
   | 'selection'
@@ -104,10 +104,21 @@ export interface ShortcutStatus {
 
 export type ResponseStyle = 'concise' | 'balanced' | 'detailed' | 'tutor';
 
+export interface OllamaStatus {
+  running: boolean;
+  baseUrl: string;
+  models: AIModel[];
+  error?: string;
+  checkedAt: number;
+}
+
 export interface AppSettings {
   theme: 'dark' | 'light';
   provider: AIProviderId;
   defaultModel: string;
+  ollamaBaseUrl: string;
+  ollamaDefaultModel: string;
+  suggestOllamaFallback: boolean;
   shortcut: string;
   temperature: number;
   maxTokens: number;
@@ -193,6 +204,7 @@ export interface PopAIAPI {
   abortChat: (requestId: string) => Promise<void>;
   onChatStreamEvent: (cb: (event: ChatStreamEvent) => void) => () => void;
   checkConnection: (provider: AIProviderId) => Promise<ConnectionStatus>;
+  getOllamaStatus: (baseUrl?: string) => Promise<OllamaStatus>;
 
   // Credentials
   getCredentialStatus: (provider: AIProviderId) => Promise<CredentialStatus>;

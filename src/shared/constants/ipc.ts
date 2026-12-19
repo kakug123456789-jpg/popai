@@ -35,6 +35,7 @@ export const IPC_CHANNELS = {
   AI_CHAT_ABORT: 'ai:chat-abort',
   AI_CHAT_STREAM_EVENT: 'ai:chat-stream-event',
   AI_CHECK_CONNECTION: 'ai:check-connection',
+  OLLAMA_STATUS: 'ollama:status',
 
   // Credentials (never returns raw key to renderer!)
   CREDENTIALS_GET_STATUS: 'credentials:get-status',

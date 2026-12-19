@@ -60,6 +60,7 @@ const api: PopAIAPI = {
     return () => ipcRenderer.removeListener(IPC_CHANNELS.AI_CHAT_STREAM_EVENT, listener);
   },
   checkConnection: (provider) => ipcRenderer.invoke(IPC_CHANNELS.AI_CHECK_CONNECTION, provider),
+  getOllamaStatus: (baseUrl) => ipcRenderer.invoke(IPC_CHANNELS.OLLAMA_STATUS, baseUrl),
 
   // Credentials
   getCredentialStatus: (provider) =>

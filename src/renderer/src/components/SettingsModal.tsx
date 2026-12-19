@@ -18,6 +18,7 @@ import type {
   AppSettings,
   ConnectionStatus,
   CredentialStatus,
+  OllamaStatus,
   ResponseStyle,
   ShortcutStatus
 } from '@shared/types';
@@ -61,8 +62,26 @@ export function SettingsModal({
   const [savingKey, setSavingKey] = useState(false);
   const [testing, setTesting] = useState(false);
   const [keyError, setKeyError] = useState<string | null>(null);
+  const [ollamaUrlInput, setOllamaUrlInput] = useState(settings.ollamaBaseUrl);
+  const [ollamaStatus, setOllamaStatus] = useState<OllamaStatus | null>(null);
+  const [checkingOllama, setCheckingOllama] = useState(false);
   const [shortcutInput, setShortcutInput] = useState(settings.shortcut);
   const [shortcutMsg, setShortcutMsg] = useState<string | null>(null);
+
+  const handleCheckOllama = async (): Promise<void> => {
+    setCheckingOllama(true);
+    try {
+      const normalized = ollamaUrlInput.trim() || settings.ollamaBaseUrl;
+      await onUpdateSettings({ ollamaBaseUrl: normalized });
+      const res = await window.popai.getOllamaStatus(normalized);
+      setOllamaStatus(res);
+      if (res.running && res.models.length > 0 && !settings.ollamaDefaultModel) {
+        await onUpdateSettings({ ollamaDefaultModel: res.models[0].id });
+      }
+    } finally {
+      setCheckingOllama(false);
+    }
+  };
 
   const handleSaveKey = async (): Promise<void> => {
     setKeyError(null);
@@ -174,7 +193,8 @@ export function SettingsModal({
                   color: 'var(--text-primary)'
                 }}
               >
-                <option value="openrouter">OpenRouter (Active)</option>
+                <option value="openrouter">OpenRouter (Cloud)</option>
+                <option value="ollama">Ollama (Local Offline)</option>
                 <option value="gemini" disabled>
                   Google Gemini (Planned)
                 </option>
@@ -184,6 +204,7 @@ export function SettingsModal({
               </select>
             </Section>
 
+            {settings.provider === 'openrouter' && (
             <Section title="API Key (Encrypted via safeStorage)">
               {credentialStatus?.hasKey ? (
                 <div
@@ -296,6 +317,90 @@ export function SettingsModal({
                   <span>{connectionStatus.message}</span>
                 </div>
               )}
+            </Section>
+            )}
+
+            <Section title="Offline Backup (Local Ollama)">
+              <p className="text-[10.5px] m-0 leading-snug" style={{ color: 'var(--text-muted)' }}>
+                Runs 100% locally on your PC with no API key or internet required. PopAI always asks your permission before switching.
+              </p>
+              <div className="flex gap-1.5">
+                <input
+                  type="text"
+                  value={ollamaUrlInput}
+                  onChange={(e) => setOllamaUrlInput(e.target.value)}
+                  placeholder="http://127.0.0.1:11434"
+                  className="flex-1 rounded-lg px-2 py-1.5 text-[11px] outline-none"
+                  style={{
+                    background: 'var(--bg-input)',
+                    border: '1px solid var(--border-strong)',
+                    color: 'var(--text-primary)'
+                  }}
+                />
+                <button
+                  type="button"
+                  disabled={checkingOllama}
+                  onClick={() => void handleCheckOllama()}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] cursor-pointer disabled:opacity-50"
+                  style={{
+                    background: 'var(--bg-elevated)',
+                    border: '1px solid var(--border-subtle)',
+                    color: 'var(--text-primary)'
+                  }}
+                >
+                  {checkingOllama && <Loader2 size={11} className="animate-spin" />}
+                  Check
+                </button>
+              </div>
+
+              {ollamaStatus && (
+                <div
+                  className="text-[10.5px] leading-snug flex flex-col gap-1"
+                  style={{
+                    color:
+                      ollamaStatus.running && ollamaStatus.models.length > 0
+                        ? 'var(--success)'
+                        : 'var(--warning)'
+                  }}
+                >
+                  <span>
+                    {ollamaStatus.running && ollamaStatus.models.length > 0
+                      ? `Ollama running — ${ollamaStatus.models.length} local model${ollamaStatus.models.length === 1 ? '' : 's'} detected.`
+                      : ollamaStatus.error}
+                  </span>
+                  {ollamaStatus.models.length > 0 && (
+                    <select
+                      value={settings.ollamaDefaultModel || ollamaStatus.models[0].id}
+                      onChange={(e) =>
+                        void onUpdateSettings({
+                          ollamaDefaultModel: e.target.value,
+                          ...(settings.provider === 'ollama'
+                            ? { defaultModel: e.target.value }
+                            : {})
+                        })
+                      }
+                      className="rounded-md px-2 py-1 text-[11px] outline-none"
+                      style={{
+                        background: 'var(--bg-input)',
+                        border: '1px solid var(--border-subtle)',
+                        color: 'var(--text-primary)'
+                      }}
+                    >
+                      {ollamaStatus.models.map((m) => (
+                        <option key={m.id} value={m.id}>
+                          {m.name}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                </div>
+              )}
+
+              <ToggleRow
+                label="Ask permission to switch to Ollama if online AI fails"
+                checked={settings.suggestOllamaFallback}
+                onChange={(v) => void onUpdateSettings({ suggestOllamaFallback: v })}
+              />
             </Section>
 
             <Section title="Response Style">

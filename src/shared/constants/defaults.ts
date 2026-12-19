@@ -19,6 +19,7 @@ export const OPENROUTER_BASE_URL = 'https://openrouter.ai/api/v1';
 export const OPENROUTER_REFERER = 'https://github.com/kakug123456789-jpg/popai';
 export const OPENROUTER_TITLE = 'PopAI Desktop Assistant';
 
+export const DEFAULT_OLLAMA_BASE_URL = 'http://127.0.0.1:11434';
 export const DEFAULT_MODEL_ID = 'meta-llama/llama-3.3-70b-instruct:free';
 
 export const MAX_CONTEXT_TEXT_LENGTH = 16000;
@@ -29,6 +30,9 @@ export const DEFAULT_SETTINGS: AppSettings = {
   theme: 'dark',
   provider: 'openrouter',
   defaultModel: DEFAULT_MODEL_ID,
+  ollamaBaseUrl: DEFAULT_OLLAMA_BASE_URL,
+  ollamaDefaultModel: '',
+  suggestOllamaFallback: true,
   shortcut: DEFAULT_SHORTCUT,
   temperature: 0.4,
   maxTokens: 1536,

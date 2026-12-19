@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { ChatMessageItem } from '../src/renderer/src/components/ChatMessageItem';
 import { ContextPreview } from '../src/renderer/src/components/ContextPreview';
 import { Header } from '../src/renderer/src/components/Header';
+import { OfflineFallbackPrompt } from '../src/renderer/src/components/OfflineFallbackPrompt';
 import { QuickActions } from '../src/renderer/src/components/QuickActions';
 
 describe('QuickActions', () => {
@@ -173,5 +174,46 @@ describe('Header', () => {
     expect(btn).toHaveAttribute('aria-pressed', 'false');
     fireEvent.click(btn);
     expect(onToggleIncognito).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('OfflineFallbackPrompt', () => {
+  it('asks explicit user permission before switching to local Ollama', () => {
+    const onAllowSwitch = vi.fn();
+    const onDismiss = vi.fn();
+
+    render(
+      <OfflineFallbackPrompt
+        reason="Network error: unable to reach OpenRouter."
+        status={{
+          running: true,
+          baseUrl: 'http://127.0.0.1:11434',
+          models: [
+            {
+              id: 'llama3.2:latest',
+              name: 'llama3.2:latest',
+              provider: 'ollama',
+              isFree: true,
+              supportsVision: false,
+              supportsStreaming: true
+            }
+          ],
+          checkedAt: Date.now()
+        }}
+        checking={false}
+        preferredModel="llama3.2:latest"
+        hasPendingPrompt={true}
+        onAllowSwitch={onAllowSwitch}
+        onRetryCheck={vi.fn()}
+        onDismiss={onDismiss}
+      />
+    );
+
+    expect(screen.getByText(/Switch to local Ollama/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByText('Allow & Retry Locally'));
+    expect(onAllowSwitch).toHaveBeenCalledWith('llama3.2:latest', true);
+
+    fireEvent.click(screen.getByText('Stay on OpenRouter'));
+    expect(onDismiss).toHaveBeenCalledTimes(1);
   });
 });

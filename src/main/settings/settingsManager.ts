@@ -1,7 +1,7 @@
 import { app } from 'electron';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'fs';
 import { dirname, join } from 'path';
-import { DEFAULT_SETTINGS, WINDOW_LIMITS } from '@shared/constants/defaults';
+import { DEFAULT_OLLAMA_BASE_URL, DEFAULT_SETTINGS, WINDOW_LIMITS } from '@shared/constants/defaults';
 import type { AppSettings } from '@shared/types';
 
 export class SettingsManager {
@@ -25,7 +25,18 @@ export class SettingsManager {
         ? merged.responseStyle
         : DEFAULT_SETTINGS.responseStyle;
     merged.provider =
-      merged.provider === 'gemini' || merged.provider === 'groq' ? merged.provider : 'openrouter';
+      merged.provider === 'ollama' || merged.provider === 'gemini' || merged.provider === 'groq'
+        ? merged.provider
+        : 'openrouter';
+    merged.ollamaBaseUrl =
+      typeof merged.ollamaBaseUrl === 'string' &&
+      (merged.ollamaBaseUrl.trim().startsWith('http://') ||
+        merged.ollamaBaseUrl.trim().startsWith('https://'))
+        ? merged.ollamaBaseUrl.trim().replace(/\/+$/, '')
+        : DEFAULT_OLLAMA_BASE_URL;
+    merged.ollamaDefaultModel =
+      typeof merged.ollamaDefaultModel === 'string' ? merged.ollamaDefaultModel.trim() : '';
+    merged.suggestOllamaFallback = merged.suggestOllamaFallback !== false;
     merged.temperature = clamp(Number(merged.temperature) || DEFAULT_SETTINGS.temperature, 0, 2);
     merged.maxTokens = Math.round(
       clamp(Number(merged.maxTokens) || DEFAULT_SETTINGS.maxTokens, 128, 16384)
