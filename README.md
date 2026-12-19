@@ -19,7 +19,8 @@ Summon PopAI from anywhere with **`Ctrl + Shift + Space`** to explain selected t
 - **Smart Context Classification**: Automatically detects code (with language hints), error/stack traces, math equations, and prose — surfacing tailored quick actions, follow-up prompts, and enriching the AI prompt locally at zero cost.
 - **Vision Model Guardrail**: Warns when a screenshot is attached to a text-only model with one-click **Run OCR** or **Switch to Vision model**.
 - **Response Style Modes**: Switch between **Concise**, **Balanced**, **Detailed**, and **Tutor** (beginner-friendly first, then technical) right from the input bar.
-- **Zero-Mouse Shortcuts**: `Ctrl+K` (Model picker), `Ctrl+N` (New chat), `Ctrl+H` (History), `Ctrl+,` (Settings), `↑` (Recall last prompt), `Esc` (Close / Stop / Hide).
+- **Zero-Mouse Shortcuts**: `Ctrl+K` (Model picker), `Ctrl+N` (New chat), `Ctrl+H` (History), `Ctrl+I` (Incognito mode), `Ctrl+,` (Settings), `↑` (Recall last prompt), `Esc` (Close / Stop / Hide).
+- **Strict Incognito Mode**: One-click header toggle (`Ctrl+I`) starts an isolated ephemeral chat session that never writes to SQLite and clears completely when exited.
 - **Quick Actions & Copy Code**: Context-aware action pills, one-click clipboard context attach, per-block code copy buttons, and one-click error recovery (*Switch model* / *Open Settings*).
 - **Privacy First**: No background screen monitoring, no silent captures, explicit preview before sending, and raw screenshot blobs are never stored in SQLite.
 

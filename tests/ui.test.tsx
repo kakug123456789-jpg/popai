@@ -2,6 +2,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { ChatMessageItem } from '../src/renderer/src/components/ChatMessageItem';
 import { ContextPreview } from '../src/renderer/src/components/ContextPreview';
+import { Header } from '../src/renderer/src/components/Header';
 import { QuickActions } from '../src/renderer/src/components/QuickActions';
 
 describe('QuickActions', () => {
@@ -144,5 +145,33 @@ describe('ChatMessageItem', () => {
 
     fireEvent.click(screen.getByText('Switch model'));
     expect(onSwitchModel).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('Header', () => {
+  it('exposes accessible Incognito mode toggle button', () => {
+    const onToggleIncognito = vi.fn();
+    render(
+      <Header
+        modelLabel="meta-llama/llama-3.3-70b-instruct:free"
+        connectionStatus={null}
+        hasApiKey={true}
+        pinned={true}
+        showHistory={false}
+        incognito={false}
+        onToggleIncognito={onToggleIncognito}
+        onTogglePin={vi.fn()}
+        onNewChat={vi.fn()}
+        onToggleHistory={vi.fn()}
+        onOpenSettings={vi.fn()}
+        onMinimize={vi.fn()}
+        onClose={vi.fn()}
+      />
+    );
+
+    const btn = screen.getByLabelText(/Enable Incognito mode/i);
+    expect(btn).toHaveAttribute('aria-pressed', 'false');
+    fireEvent.click(btn);
+    expect(onToggleIncognito).toHaveBeenCalledTimes(1);
   });
 });

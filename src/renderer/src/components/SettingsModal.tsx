@@ -454,6 +454,7 @@ export function SettingsModal({
                 <span><kbd className="font-mono">Ctrl+K</kbd> Model picker</span>
                 <span><kbd className="font-mono">Ctrl+N</kbd> New chat</span>
                 <span><kbd className="font-mono">Ctrl+H</kbd> Chat history</span>
+                <span><kbd className="font-mono">Ctrl+I</kbd> Incognito mode</span>
                 <span><kbd className="font-mono">Ctrl+,</kbd> Settings</span>
                 <span><kbd className="font-mono">↑</kbd> Recall last prompt</span>
                 <span><kbd className="font-mono">Esc</kbd> Close / Stop / Hide</span>
@@ -510,6 +511,9 @@ export function SettingsModal({
                 checked={settings.saveConversationHistory}
                 onChange={(v) => void onUpdateSettings({ saveConversationHistory: v })}
               />
+              <p className="text-[10.5px] m-0 leading-snug" style={{ color: 'var(--text-muted)' }}>
+                Tip: click the <strong style={{ color: '#d8b4fe' }}>Incognito (eye-off)</strong> button in the header or press <kbd className="font-mono">Ctrl+I</kbd> for a temporary zero-history session that is cleared the moment you exit it.
+              </p>
               <p className="text-[10.5px] m-0 leading-snug" style={{ color: 'var(--text-muted)' }}>
                 PopAI never monitors your screen in the background, never stores raw screenshots in SQLite, and sends zero telemetry.
               </p>

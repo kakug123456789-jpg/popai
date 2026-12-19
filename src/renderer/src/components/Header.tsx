@@ -1,4 +1,5 @@
 import {
+  EyeOff,
   History,
   Minus,
   Pin,
@@ -17,6 +18,8 @@ interface HeaderProps {
   hasApiKey: boolean;
   pinned: boolean;
   showHistory: boolean;
+  incognito: boolean;
+  onToggleIncognito: () => void;
   onTogglePin: () => void;
   onNewChat: () => void;
   onToggleHistory: () => void;
@@ -31,6 +34,8 @@ export function Header({
   hasApiKey,
   pinned,
   showHistory,
+  incognito,
+  onToggleIncognito,
   onTogglePin,
   onNewChat,
   onToggleHistory,
@@ -92,6 +97,19 @@ export function Header({
       </div>
 
       <div className="app-no-drag flex items-center gap-0.5 shrink-0">
+        <IconButton
+          title={
+            incognito
+              ? 'Exit Incognito mode (currently not saving history)'
+              : 'Enable Incognito mode (no history saved) · Ctrl+I'
+          }
+          onClick={onToggleIncognito}
+          active={incognito}
+          accentColor={incognito ? '#c084fc' : undefined}
+          accentBg={incognito ? 'rgba(192, 132, 252, 0.16)' : undefined}
+        >
+          <EyeOff size={13.5} />
+        </IconButton>
         <IconButton title="New chat" onClick={onNewChat}>
           <SquarePen size={13.5} />
         </IconButton>
@@ -124,26 +142,34 @@ function IconButton({
   onClick,
   active,
   danger,
+  accentColor,
+  accentBg,
   children
 }: {
   title: string;
   onClick: () => void;
   active?: boolean;
   danger?: boolean;
+  accentColor?: string;
+  accentBg?: string;
   children: React.ReactNode;
 }): React.JSX.Element {
+  const restingColor = active
+    ? (accentColor ?? 'var(--accent)')
+    : 'var(--text-secondary)';
+  const restingBg = active ? (accentBg ?? 'var(--accent-soft)') : 'transparent';
+
   return (
     <button
       type="button"
       title={title}
       aria-label={title}
+      aria-pressed={active}
       onClick={onClick}
       className="w-6 h-6 rounded-md flex items-center justify-center transition-colors cursor-pointer"
       style={{
-        color: active
-          ? 'var(--accent)'
-          : 'var(--text-secondary)',
-        background: active ? 'var(--accent-soft)' : 'transparent'
+        color: restingColor,
+        background: restingBg
       }}
       onMouseEnter={(e) => {
         e.currentTarget.style.background = danger
@@ -152,8 +178,8 @@ function IconButton({
         if (danger) e.currentTarget.style.color = 'var(--danger)';
       }}
       onMouseLeave={(e) => {
-        e.currentTarget.style.background = active ? 'var(--accent-soft)' : 'transparent';
-        e.currentTarget.style.color = active ? 'var(--accent)' : 'var(--text-secondary)';
+        e.currentTarget.style.background = restingBg;
+        e.currentTarget.style.color = restingColor;
       }}
     >
       {children}

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Eye, KeyRound, ScanText, Sparkles } from 'lucide-react';
+import { Eye, EyeOff, KeyRound, ScanText, Sparkles } from 'lucide-react';
 import {
   APP_NAME,
   APP_TAGLINE,
@@ -65,6 +65,7 @@ export function App(): React.JSX.Element {
 
   const [showSettings, setShowSettings] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
+  const [incognito, setIncognito] = useState(false);
   const [showModelPicker, setShowModelPicker] = useState(false);
   const [modelPickerVisionOnly, setModelPickerVisionOnly] = useState(false);
   const [showCaptureMenu, setShowCaptureMenu] = useState(false);
@@ -73,9 +74,11 @@ export function App(): React.JSX.Element {
   const activeConvIdRef = useRef<string | null>(null);
   const streamingMsgIdRef = useRef<string | null>(null);
   const settingsRef = useRef<AppSettings>(DEFAULT_SETTINGS);
+  const incognitoRef = useRef(false);
 
   activeConvIdRef.current = activeConvId;
   settingsRef.current = settings;
+  incognitoRef.current = incognito;
 
   // Classify active context locally so quick actions and follow-up chips stay relevant.
   const activeContextKind = useMemo(() => {
@@ -177,10 +180,33 @@ export function App(): React.JSX.Element {
     setContextNotice(null);
   }, [activeRequestId]);
 
+  const handleToggleIncognito = useCallback((): void => {
+    // Isolate ephemeral sessions completely: stop any in-flight stream and wipe visible messages
+    // when entering or leaving Incognito so nothing leaks between private and saved chats.
+    if (activeRequestId) {
+      void window.popai.abortChat(activeRequestId);
+      setActiveRequestId(null);
+      streamingMsgIdRef.current = null;
+    }
+    setIncognito((prev) => {
+      const next = !prev;
+      incognitoRef.current = next;
+      return next;
+    });
+    setActiveConvId(null);
+    setMessages([]);
+    setContextNotice(null);
+  }, [activeRequestId]);
+
   // In-app keyboard shortcuts for zero-mouse workflow
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent): void => {
       const mod = e.ctrlKey || e.metaKey;
+      if (mod && e.key.toLowerCase() === 'i' && !e.shiftKey) {
+        e.preventDefault();
+        handleToggleIncognito();
+        return;
+      }
       if (mod && e.key.toLowerCase() === 'k') {
         e.preventDefault();
         openModelPicker(false);
@@ -227,6 +253,7 @@ export function App(): React.JSX.Element {
     showHistory,
     activeRequestId,
     handleNewChat,
+    handleToggleIncognito,
     openModelPicker
   ]);
 
@@ -284,7 +311,7 @@ export function App(): React.JSX.Element {
               : m
           );
           const finished = next.find((m) => m.id === msgId);
-          if (finished && settingsRef.current.saveConversationHistory) {
+          if (finished && settingsRef.current.saveConversationHistory && !incognitoRef.current) {
             void window.popai.saveMessage(finished).then(() => refreshConversations());
           }
           return next;
@@ -298,7 +325,7 @@ export function App(): React.JSX.Element {
             m.id === msgId ? { ...m, error: event.error, isStreaming: false } : m
           );
           const errored = next.find((m) => m.id === msgId);
-          if (errored && settingsRef.current.saveConversationHistory) {
+          if (errored && settingsRef.current.saveConversationHistory && !incognitoRef.current) {
             void window.popai.saveMessage(errored);
           }
           return next;
@@ -328,6 +355,8 @@ export function App(): React.JSX.Element {
   const handleSelectConversation = async (id: string): Promise<void> => {
     const conv = await window.popai.getConversation(id);
     if (!conv) return;
+    setIncognito(false);
+    incognitoRef.current = false;
     setActiveConvId(conv.id);
     setMessages(conv.messages);
   };
@@ -356,11 +385,12 @@ export function App(): React.JSX.Element {
     }
 
     let convId = activeConvIdRef.current;
+    const shouldPersist = settingsRef.current.saveConversationHistory && !incognitoRef.current;
     if (!convId) {
       convId = makeId();
       setActiveConvId(convId);
       const title = prompt.length > 42 ? `${prompt.slice(0, 42)}…` : prompt;
-      if (settings.saveConversationHistory) {
+      if (shouldPersist) {
         await window.popai.createConversation({
           id: convId,
           title,
@@ -395,7 +425,7 @@ export function App(): React.JSX.Element {
     setMessages([...nextHistory, assistantMsg]);
     setInput('');
 
-    if (settings.saveConversationHistory) {
+    if (shouldPersist) {
       await window.popai.saveMessage(userMsg);
     }
 
@@ -543,13 +573,18 @@ export function App(): React.JSX.Element {
   const hasApiKey = Boolean(credentialStatus?.hasKey);
 
   return (
-    <div className="popai-shell">
+    <div
+      className="popai-shell"
+      style={incognito ? { borderColor: 'rgba(192, 132, 252, 0.45)' } : undefined}
+    >
       <Header
         modelLabel={settings.defaultModel}
         connectionStatus={connectionStatus}
         hasApiKey={hasApiKey}
         pinned={pinned}
         showHistory={showHistory}
+        incognito={incognito}
+        onToggleIncognito={handleToggleIncognito}
         onTogglePin={() => void window.popai.setPinned(!pinned)}
         onNewChat={handleNewChat}
         onToggleHistory={() => setShowHistory((v) => !v)}
@@ -557,6 +592,29 @@ export function App(): React.JSX.Element {
         onMinimize={() => void window.popai.minimizeWindow()}
         onClose={() => void window.popai.closeWindow()}
       />
+
+      {incognito && (
+        <div
+          className="px-3 py-1 flex items-center justify-between gap-2 text-[10.5px] shrink-0 animate-fade-in"
+          style={{
+            background: 'rgba(192, 132, 252, 0.12)',
+            borderBottom: '1px solid rgba(192, 132, 252, 0.25)',
+            color: '#d8b4fe'
+          }}
+        >
+          <span className="inline-flex items-center gap-1.5 font-medium truncate">
+            <EyeOff size={11} className="shrink-0" />
+            Incognito active — nothing saved to disk
+          </span>
+          <button
+            type="button"
+            onClick={handleToggleIncognito}
+            className="shrink-0 underline cursor-pointer opacity-90 hover:opacity-100"
+          >
+            Exit
+          </button>
+        </div>
+      )}
 
       {settings.showContextPreview && (
         <ContextPreview
