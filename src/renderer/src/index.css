@@ -3,6 +3,7 @@
 
 :root,
 [data-theme="dark"] {
+  color-scheme: dark;
   --bg-shell: #0f1117;
   --bg-surface: #151923;
   --bg-elevated: #1c2230;
@@ -24,6 +25,7 @@
 }
 
 [data-theme="light"] {
+  color-scheme: light;
   --bg-shell: #f7f8fb;
   --bg-surface: #ffffff;
   --bg-elevated: #eef1f7;
