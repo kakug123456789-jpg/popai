@@ -12,10 +12,11 @@ import {
   X,
   XCircle
 } from 'lucide-react';
-import { RESPONSE_STYLE_INSTRUCTIONS } from '@shared/constants/defaults';
+import { PROVIDER_META, RESPONSE_STYLE_INSTRUCTIONS } from '@shared/constants/defaults';
 import type {
   AIProviderId,
   AppSettings,
+  CloudProviderId,
   ConnectionStatus,
   CredentialStatus,
   OllamaStatus,
@@ -27,7 +28,7 @@ type TabId = 'ai' | 'general' | 'context' | 'privacy';
 
 interface SettingsModalProps {
   settings: AppSettings;
-  credentialStatus: CredentialStatus | null;
+  credentialStatuses: Record<CloudProviderId, CredentialStatus | null>;
   connectionStatus: ConnectionStatus | null;
   shortcutStatus: ShortcutStatus | null;
   onUpdateSettings: (partial: Partial<AppSettings>) => Promise<void>;
@@ -43,7 +44,7 @@ interface SettingsModalProps {
 
 export function SettingsModal({
   settings,
-  credentialStatus,
+  credentialStatuses,
   connectionStatus,
   shortcutStatus,
   onUpdateSettings,
@@ -91,15 +92,21 @@ export function SettingsModal({
     }
   };
 
+  const activeCloudProvider: CloudProviderId | null =
+    settings.provider === 'ollama' ? null : settings.provider;
+  const activeCloudMeta = activeCloudProvider ? PROVIDER_META[activeCloudProvider] : null;
+  const credentialStatus = activeCloudProvider ? credentialStatuses[activeCloudProvider] : null;
+
   const handleSaveKey = async (): Promise<void> => {
     setKeyError(null);
+    if (!activeCloudProvider) return;
     if (!apiKeyInput.trim()) {
       setKeyError('Enter your API key first.');
       return;
     }
     setSavingKey(true);
     try {
-      await onSaveApiKey('openrouter', apiKeyInput.trim());
+      await onSaveApiKey(activeCloudProvider, apiKeyInput.trim());
       setApiKeyInput('');
       await onTestConnection();
     } catch (error) {
@@ -201,19 +208,48 @@ export function SettingsModal({
                   color: 'var(--text-primary)'
                 }}
               >
-                <option value="openrouter">OpenRouter (Cloud)</option>
+                <option value="openrouter">OpenRouter (Cloud Gateway)</option>
+                <option value="gemini">Google Gemini (Cloud API)</option>
+                <option value="groq">Groq (Fast Cloud API)</option>
                 <option value="ollama">Ollama (Local Offline)</option>
-                <option value="gemini" disabled>
-                  Google Gemini (Planned)
-                </option>
-                <option value="groq" disabled>
-                  Groq (Planned)
-                </option>
               </select>
+
+              <div className="flex items-center gap-1.5 flex-wrap pt-0.5">
+                {(['openrouter', 'gemini', 'groq'] as CloudProviderId[]).map((pid) => {
+                  const configured = Boolean(credentialStatuses[pid]?.hasKey);
+                  const active = settings.provider === pid;
+                  return (
+                    <button
+                      key={pid}
+                      type="button"
+                      onClick={() => void onUpdateSettings({ provider: pid })}
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] cursor-pointer transition-colors"
+                      style={{
+                        background: active ? 'var(--accent-soft)' : 'var(--bg-elevated)',
+                        color: active ? 'var(--accent)' : 'var(--text-secondary)',
+                        border: active
+                          ? '1px solid var(--accent)'
+                          : '1px solid var(--border-subtle)'
+                      }}
+                    >
+                      <span
+                        className="w-1.5 h-1.5 rounded-full"
+                        style={{ background: configured ? 'var(--success)' : 'var(--text-muted)' }}
+                      />
+                      {PROVIDER_META[pid].shortLabel}
+                    </button>
+                  );
+                })}
+              </div>
+              {activeCloudMeta && (
+                <p className="text-[10.5px] m-0" style={{ color: 'var(--text-muted)' }}>
+                  {activeCloudMeta.description}
+                </p>
+              )}
             </Section>
 
-            {settings.provider === 'openrouter' && (
-            <Section title="API Key (Encrypted via safeStorage)">
+            {activeCloudProvider && activeCloudMeta && (
+            <Section title={`${activeCloudMeta.label} API Key (Encrypted via safeStorage)`}>
               {credentialStatus?.hasKey ? (
                 <div
                   className="flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg"
@@ -232,7 +268,7 @@ export function SettingsModal({
                   </div>
                   <button
                     type="button"
-                    onClick={() => void onDeleteApiKey(settings.provider)}
+                    onClick={() => void onDeleteApiKey(activeCloudProvider)}
                     className="p-1.5 rounded hover:bg-red-500/15 cursor-pointer"
                     style={{ color: 'var(--danger)' }}
                     title="Delete stored key"
@@ -242,7 +278,7 @@ export function SettingsModal({
                 </div>
               ) : (
                 <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
-                  No key configured yet. Keys are encrypted by Windows DPAPI and never exposed to the UI.
+                  No {activeCloudMeta.label} key configured yet. Keys are encrypted by Windows DPAPI and never exposed to the UI.
                 </div>
               )}
 
@@ -258,7 +294,11 @@ export function SettingsModal({
                     type={showKey ? 'text' : 'password'}
                     value={apiKeyInput}
                     onChange={(e) => setApiKeyInput(e.target.value)}
-                    placeholder={credentialStatus?.hasKey ? 'Replace API key…' : 'sk-or-v1-...'}
+                    placeholder={
+                      credentialStatus?.hasKey
+                        ? 'Replace API key…'
+                        : activeCloudMeta.keyPlaceholder
+                    }
                     className="w-full bg-transparent text-[11.5px] outline-none"
                     style={{ color: 'var(--text-primary)' }}
                   />
@@ -291,11 +331,11 @@ export function SettingsModal({
               <div className="flex items-center justify-between gap-2 pt-1">
                 <button
                   type="button"
-                  onClick={() => void window.popai.openExternal('https://openrouter.ai/keys')}
+                  onClick={() => void window.popai.openExternal(activeCloudMeta.keyUrl)}
                   className="inline-flex items-center gap-1 text-[11px] hover:underline cursor-pointer"
                   style={{ color: 'var(--accent)' }}
                 >
-                  Get OpenRouter key
+                  Get {activeCloudMeta.shortLabel} key
                   <ExternalLink size={10.5} />
                 </button>
                 <button

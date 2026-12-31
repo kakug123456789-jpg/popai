@@ -16,7 +16,9 @@ Summon PopAI from anywhere with **`Ctrl + Shift + Space`** to explain selected t
 - **Custom Branded Desktop Icon & Tray**: Multi-resolution `build/icon.ico` & `build/icon.png` wired into the Windows Desktop shortcut, Start Menu, taskbar, installer, and system tray.
 - **Global Shortcut (`Ctrl + Shift + Space`)**: Attempts to capture highlighted text from the active application while safely snapshotting and restoring your clipboard.
 - **Modular Context Manager**: Selected text, manual context paste, full-screen capture, window picker, interactive drag-region capture, and local OCR via Tesseract.js.
-- **OpenRouter Integration**: Unified AI provider interface, live model discovery (`/api/v1/models`), free/vision filters, Server-Sent Events (SSE) streaming, abort/stop, and clear error handling (`401`, `402`, `404`, `429`, network failures).
+- **Multi-Provider Online AI (OpenRouter + Google Gemini + Groq)**:
+  - **OpenRouter** (unified gateway for free & paid models), **Google Gemini** (direct API via `x-goog-api-key` header with native vision), and **Groq** (ultra-fast LPU inference).
+  - Live model discovery, free/vision filters, SSE streaming with abort/stop, per-provider remembered default models, and clear error handling (`401`, `402`, `404`, `429`, network/timeouts).
 - **Secure Credential Storage**: API keys are encrypted with Electron `safeStorage` (Windows DPAPI) strictly in the Main process and never sent to the renderer.
 - **Persistent Chat History**: Local SQLite database powered by `sql.js` (zero C++ build tools required) with token-budgeted history trimming.
 - **Smart Context Classification**: Automatically detects code (with language hints), error/stack traces, math equations, and prose — surfacing tailored quick actions, follow-up prompts, and enriching the AI prompt locally at zero cost.
@@ -78,12 +80,14 @@ npm install
 npm run dev
 ```
 
-### 3. Configure Your OpenRouter API Key
+### 3. Configure Online AI Provider API Keys
 
-1. Get a key from https://openrouter.ai/keys
-2. Click the **Settings (gear)** icon inside PopAI.
-3. Paste your key under **AI & Keys** and click **Save**.
-4. Your key is encrypted locally via Electron `safeStorage` (Windows DPAPI).
+Open **Settings → AI & Keys** inside PopAI and pick any cloud provider:
+- **OpenRouter**: https://openrouter.ai/keys
+- **Google Gemini**: https://aistudio.google.com/apikey
+- **Groq**: https://console.groq.com/keys
+
+Paste your key and click **Save** — every provider key is encrypted locally via Electron `safeStorage` (Windows DPAPI). You can switch between OpenRouter, Gemini, Groq, and local Ollama anytime, and PopAI remembers your preferred model for each provider.
 
 ### 4. Verify & Build
 

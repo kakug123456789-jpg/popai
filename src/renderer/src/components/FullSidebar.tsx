@@ -14,7 +14,7 @@ import {
   Trash2,
   Wifi
 } from 'lucide-react';
-import { APP_NAME } from '@shared/constants/defaults';
+import { APP_NAME, PROVIDER_META } from '@shared/constants/defaults';
 import type { AIProviderId, Conversation } from '@shared/types';
 
 interface FullSidebarProps {
@@ -234,7 +234,9 @@ export function FullSidebar({
         >
           {provider === 'ollama' ? <HardDrive size={13} /> : <Wifi size={13} />}
           <span className="truncate font-medium">
-            {provider === 'ollama' ? 'Local Ollama (Offline)' : 'OpenRouter (Cloud)'}
+            {provider === 'ollama'
+              ? 'Local Ollama (Offline)'
+              : `${PROVIDER_META[provider].label} (Cloud)`}
           </span>
         </button>
 

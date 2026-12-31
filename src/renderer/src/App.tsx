@@ -18,6 +18,7 @@ import {
   APP_NAME,
   APP_TAGLINE,
   DEFAULT_SETTINGS,
+  PROVIDER_META,
   RESPONSE_STYLE_INSTRUCTIONS
 } from '@shared/constants/defaults';
 import type {
@@ -25,6 +26,7 @@ import type {
   AIProviderId,
   AppSettings,
   ChatMessage,
+  CloudProviderId,
   ConnectionStatus,
   ContextItem,
   Conversation,
@@ -55,6 +57,10 @@ import { SettingsModal } from './components/SettingsModal';
 
 const STYLE_ORDER: ResponseStyle[] = ['concise', 'balanced', 'detailed', 'tutor'];
 
+function emptyCredMap(): Record<CloudProviderId, CredentialStatus | null> {
+  return { openrouter: null, gemini: null, groq: null };
+}
+
 function makeId(): string {
   return crypto.randomUUID();
 }
@@ -62,7 +68,9 @@ function makeId(): string {
 export function App(): React.JSX.Element {
   const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
   const [pinned, setPinned] = useState(true);
-  const [credentialStatus, setCredentialStatus] = useState<CredentialStatus | null>(null);
+  const [credentialStatuses, setCredentialStatuses] = useState<
+    Record<CloudProviderId, CredentialStatus | null>
+  >(emptyCredMap);
   const [connectionStatus, setConnectionStatus] = useState<ConnectionStatus | null>(null);
   const [shortcutStatus, setShortcutStatus] = useState<ShortcutStatus | null>(null);
 
@@ -106,9 +114,15 @@ export function App(): React.JSX.Element {
   const pendingRetryRef = useRef<{ prompt: string; contexts: ContextItem[] } | null>(null);
   const lastOnlineModelRef = useRef<string>(DEFAULT_SETTINGS.defaultModel);
 
+  const credentialStatusesRef = useRef<Record<CloudProviderId, CredentialStatus | null>>(
+    emptyCredMap()
+  );
+  const lastOnlineProviderRef = useRef<CloudProviderId>('openrouter');
+
   activeConvIdRef.current = activeConvId;
   activeRequestIdRef.current = activeRequestId;
   settingsRef.current = settings;
+  credentialStatusesRef.current = credentialStatuses;
   incognitoRef.current = incognito;
 
   // Classify active context locally so quick actions and follow-up chips stay relevant.
@@ -322,22 +336,33 @@ export function App(): React.JSX.Element {
     const init = async (): Promise<void> => {
       const loaded = await window.popai.getSettings();
       setSettings(loaded);
-      if (loaded.provider === 'openrouter' && loaded.defaultModel) {
-        lastOnlineModelRef.current = loaded.defaultModel;
+      if (loaded.provider !== 'ollama') {
+        lastOnlineProviderRef.current = loaded.provider;
+        if (loaded.defaultModel) {
+          lastOnlineModelRef.current = loaded.defaultModel;
+        }
       }
-      const [isPinned, mode, cred, sc] = await Promise.all([
+      const [isPinned, mode, sc, orCred, gemCred, groqCred] = await Promise.all([
         window.popai.getPinned(),
         window.popai.getViewMode(),
+        window.popai.getShortcutStatus(),
         window.popai.getCredentialStatus('openrouter'),
-        window.popai.getShortcutStatus()
+        window.popai.getCredentialStatus('gemini'),
+        window.popai.getCredentialStatus('groq')
       ]);
+      const nextCreds: Record<CloudProviderId, CredentialStatus | null> = {
+        openrouter: orCred,
+        gemini: gemCred,
+        groq: groqCred
+      };
       setPinned(isPinned);
       setViewMode(mode);
-      setCredentialStatus(cred);
+      setCredentialStatuses(nextCreds);
+      credentialStatusesRef.current = nextCreds;
       setShortcutStatus(sc);
       await refreshConversations();
       void refreshModels(loaded.provider);
-      if (loaded.provider === 'ollama' || cred.hasKey) {
+      if (loaded.provider === 'ollama' || nextCreds[loaded.provider]?.hasKey) {
         const status = await window.popai.checkConnection(loaded.provider);
         setConnectionStatus(status);
       }
@@ -406,7 +431,7 @@ export function App(): React.JSX.Element {
 
         // Never switch silently: ask explicit user permission to move to local Ollama during an online crisis.
         if (
-          settingsRef.current.provider === 'openrouter' &&
+          settingsRef.current.provider !== 'ollama' &&
           settingsRef.current.suggestOllamaFallback &&
           isOfflineCrisisError(event.error, event.code)
         ) {
@@ -426,25 +451,42 @@ export function App(): React.JSX.Element {
 
   const handleUpdateSettings = async (partial: Partial<AppSettings>): Promise<void> => {
     const prev = settingsRef.current;
-    const adjusted: Partial<AppSettings> = { ...partial };
+    const providerModels: Partial<Record<AIProviderId, string>> = {
+      ...(prev.providerModels ?? {}),
+      ...(partial.providerModels ?? {})
+    };
 
-    // Remember the last OpenRouter model so switching back from Ollama never sends a local model ID online.
-    if (prev.provider === 'openrouter' && prev.defaultModel) {
-      lastOnlineModelRef.current = prev.defaultModel;
+    // Remember current model per provider so switching OpenRouter/Gemini/Groq/Ollama always restores cleanly.
+    if (prev.defaultModel) {
+      providerModels[prev.provider] = prev.defaultModel;
     }
 
+    const adjusted: Partial<AppSettings> = { ...partial, providerModels };
+
     if (partial.provider && partial.provider !== prev.provider) {
-      if (partial.provider === 'ollama' && !partial.defaultModel) {
-        adjusted.defaultModel = prev.ollamaDefaultModel || '';
-      } else if (partial.provider === 'openrouter' && !partial.defaultModel) {
-        adjusted.defaultModel = lastOnlineModelRef.current || DEFAULT_SETTINGS.defaultModel;
+      if (partial.provider === 'ollama') {
+        if (!partial.defaultModel) {
+          adjusted.defaultModel = prev.ollamaDefaultModel || '';
+        }
+      } else {
+        lastOnlineProviderRef.current = partial.provider;
+        if (!partial.defaultModel) {
+          adjusted.defaultModel =
+            providerModels[partial.provider] || PROVIDER_META[partial.provider].defaultModel;
+        }
       }
+    } else if (partial.defaultModel) {
+      providerModels[prev.provider] = partial.defaultModel;
+      adjusted.providerModels = providerModels;
     }
 
     const next = await window.popai.updateSettings(adjusted);
     setSettings(next);
-    if (next.provider === 'openrouter' && next.defaultModel) {
-      lastOnlineModelRef.current = next.defaultModel;
+    if (next.provider !== 'ollama') {
+      lastOnlineProviderRef.current = next.provider;
+      if (next.defaultModel) {
+        lastOnlineModelRef.current = next.defaultModel;
+      }
     }
 
     if (partial.provider && partial.provider !== prev.provider) {
@@ -472,7 +514,7 @@ export function App(): React.JSX.Element {
         });
       } else {
         void refreshModels(partial.provider);
-        if (credentialStatus?.hasKey) {
+        if (credentialStatusesRef.current[partial.provider]?.hasKey) {
           const status = await window.popai.checkConnection(partial.provider);
           setConnectionStatus(status);
         } else {
@@ -518,18 +560,19 @@ export function App(): React.JSX.Element {
     const targetProvider = override?.provider ?? settingsRef.current.provider;
     const targetModel = override?.model ?? settingsRef.current.defaultModel;
 
-    if (targetProvider !== 'ollama' && !credentialStatus?.hasKey) {
+    if (targetProvider !== 'ollama' && !credentialStatusesRef.current[targetProvider]?.hasKey) {
+      const label = PROVIDER_META[targetProvider].label;
       if (settingsRef.current.suggestOllamaFallback) {
         pendingRetryRef.current = { prompt, contexts: attachedContexts };
-        void triggerOllamaFallbackPrompt('No OpenRouter API key is configured.');
+        void triggerOllamaFallbackPrompt(`No ${label} API key is configured.`);
       } else {
         setShowSettings(true);
-        setContextNotice('Add your OpenRouter API key in Settings to start chatting.');
+        setContextNotice(`Add your ${label} API key in Settings to start chatting.`);
       }
       return;
     }
 
-    if (targetProvider === 'openrouter') {
+    if (targetProvider !== 'ollama') {
       pendingRetryRef.current = { prompt, contexts: attachedContexts };
     } else {
       pendingRetryRef.current = null;
@@ -619,7 +662,7 @@ export function App(): React.JSX.Element {
         )
       );
       if (
-        targetProvider === 'openrouter' &&
+        targetProvider !== 'ollama' &&
         settingsRef.current.suggestOllamaFallback &&
         isOfflineCrisisError(result.error)
       ) {
@@ -645,11 +688,14 @@ export function App(): React.JSX.Element {
     }
   };
 
-  const handleSwitchBackToOpenRouter = async (): Promise<void> => {
+  const handleSwitchBackOnline = async (): Promise<void> => {
     setOllamaFallback(null);
+    const target = lastOnlineProviderRef.current || 'openrouter';
+    const savedModel =
+      settingsRef.current.providerModels?.[target] || PROVIDER_META[target].defaultModel;
     await handleUpdateSettings({
-      provider: 'openrouter',
-      defaultModel: DEFAULT_SETTINGS.defaultModel
+      provider: target,
+      defaultModel: savedModel
     });
   };
 
@@ -755,7 +801,12 @@ export function App(): React.JSX.Element {
     setContextNotice(null);
   };
 
-  const hasApiKey = Boolean(credentialStatus?.hasKey);
+  const hasApiKey =
+    settings.provider === 'ollama' || Boolean(credentialStatuses[settings.provider]?.hasKey);
+  const activeCloudLabel =
+    settings.provider === 'ollama'
+      ? PROVIDER_META[lastOnlineProviderRef.current].label
+      : PROVIDER_META[settings.provider].label;
   const isFull = viewMode === 'full';
   const shortModel = settings.defaultModel.includes('/')
     ? settings.defaultModel.split('/').slice(1).join('/').replace(':free', ' · free')
@@ -906,10 +957,10 @@ export function App(): React.JSX.Element {
           </span>
           <button
             type="button"
-            onClick={() => void handleSwitchBackToOpenRouter()}
+            onClick={() => void handleSwitchBackOnline()}
             className="shrink-0 underline cursor-pointer opacity-90 hover:opacity-100"
           >
-            Back online
+            Back online ({PROVIDER_META[lastOnlineProviderRef.current].shortLabel})
           </button>
         </div>
       )}
@@ -1028,7 +1079,7 @@ export function App(): React.JSX.Element {
               </p>
             )}
 
-            {!hasApiKey && settings.provider === 'openrouter' && (
+            {!hasApiKey && settings.provider !== 'ollama' && (
               <div className="flex flex-col items-center gap-2">
                 <button
                   type="button"
@@ -1037,7 +1088,7 @@ export function App(): React.JSX.Element {
                   style={{ background: 'var(--accent)' }}
                 >
                   <KeyRound size={12.5} />
-                  Add OpenRouter API Key
+                  Add {PROVIDER_META[settings.provider].shortLabel} API Key
                 </button>
                 {!isFull && (
                   <button
@@ -1107,6 +1158,7 @@ export function App(): React.JSX.Element {
       {ollamaFallback && (
         <OfflineFallbackPrompt
           reason={ollamaFallback.reason}
+          onlineProviderLabel={activeCloudLabel}
           status={ollamaFallback.status}
           checking={ollamaFallback.checking}
           preferredModel={settings.ollamaDefaultModel}
@@ -1218,18 +1270,33 @@ export function App(): React.JSX.Element {
       {showSettings && (
         <SettingsModal
           settings={settings}
-          credentialStatus={credentialStatus}
+          credentialStatuses={credentialStatuses}
           connectionStatus={connectionStatus}
           shortcutStatus={shortcutStatus}
           onUpdateSettings={handleUpdateSettings}
           onSaveApiKey={async (provider, key) => {
             const status = await window.popai.setApiKey(provider, key);
-            setCredentialStatus(status);
+            if (provider !== 'ollama') {
+              setCredentialStatuses((prev) => {
+                const next = { ...prev, [provider]: status };
+                credentialStatusesRef.current = next;
+                return next;
+              });
+              void refreshModels(provider);
+            }
           }}
           onDeleteApiKey={async (provider) => {
             const status = await window.popai.deleteApiKey(provider);
-            setCredentialStatus(status);
-            setConnectionStatus(null);
+            if (provider !== 'ollama') {
+              setCredentialStatuses((prev) => {
+                const next = { ...prev, [provider]: status };
+                credentialStatusesRef.current = next;
+                return next;
+              });
+            }
+            if (settings.provider === provider) {
+              setConnectionStatus(null);
+            }
           }}
           onTestConnection={async () => {
             const status = await window.popai.checkConnection(settings.provider);
@@ -1253,7 +1320,14 @@ export function App(): React.JSX.Element {
             await window.popai.clearAllData();
             const fresh = await window.popai.getSettings();
             setSettings(fresh);
-            setCredentialStatus(await window.popai.getCredentialStatus(fresh.provider));
+            const [orCred, gemCred, groqCred] = await Promise.all([
+              window.popai.getCredentialStatus('openrouter'),
+              window.popai.getCredentialStatus('gemini'),
+              window.popai.getCredentialStatus('groq')
+            ]);
+            const clearedCreds = { openrouter: orCred, gemini: gemCred, groq: groqCred };
+            setCredentialStatuses(clearedCreds);
+            credentialStatusesRef.current = clearedCreds;
             setConnectionStatus(null);
             setActiveConvId(null);
             setMessages([]);

@@ -37,6 +37,10 @@ export class SettingsManager {
     merged.ollamaDefaultModel =
       typeof merged.ollamaDefaultModel === 'string' ? merged.ollamaDefaultModel.trim() : '';
     merged.suggestOllamaFallback = merged.suggestOllamaFallback !== false;
+    merged.providerModels = {
+      ...DEFAULT_SETTINGS.providerModels,
+      ...(raw.providerModels && typeof raw.providerModels === 'object' ? raw.providerModels : {})
+    };
     merged.temperature = clamp(Number(merged.temperature) || DEFAULT_SETTINGS.temperature, 0, 2);
     merged.maxTokens = Math.round(
       clamp(Number(merged.maxTokens) || DEFAULT_SETTINGS.maxTokens, 128, 16384)

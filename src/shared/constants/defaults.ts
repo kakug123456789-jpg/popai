@@ -1,4 +1,4 @@
-import type { AppSettings, QuickAction, ResponseStyle } from '@shared/types';
+import type { AppSettings, CloudProviderId, QuickAction, ResponseStyle } from '@shared/types';
 
 export const APP_NAME = 'PopAI';
 export const APP_TAGLINE = 'Your AI. Everywhere. Instantly.';
@@ -19,8 +19,48 @@ export const OPENROUTER_BASE_URL = 'https://openrouter.ai/api/v1';
 export const OPENROUTER_REFERER = 'https://github.com/kakug123456789-jpg/popai';
 export const OPENROUTER_TITLE = 'PopAI Desktop Assistant';
 
+export const GEMINI_BASE_URL = 'https://generativelanguage.googleapis.com/v1beta';
+export const GROQ_BASE_URL = 'https://api.groq.com/openai/v1';
+
 export const DEFAULT_OLLAMA_BASE_URL = 'http://127.0.0.1:11434';
 export const DEFAULT_MODEL_ID = 'meta-llama/llama-3.3-70b-instruct:free';
+
+export const PROVIDER_META: Record<
+  CloudProviderId,
+  {
+    label: string;
+    shortLabel: string;
+    keyUrl: string;
+    keyPlaceholder: string;
+    defaultModel: string;
+    description: string;
+  }
+> = {
+  openrouter: {
+    label: 'OpenRouter',
+    shortLabel: 'OpenRouter',
+    keyUrl: 'https://openrouter.ai/keys',
+    keyPlaceholder: 'sk-or-v1-...',
+    defaultModel: DEFAULT_MODEL_ID,
+    description: 'Unified gateway for free & paid models across many labs.'
+  },
+  gemini: {
+    label: 'Google Gemini',
+    shortLabel: 'Gemini',
+    keyUrl: 'https://aistudio.google.com/apikey',
+    keyPlaceholder: 'AIza...',
+    defaultModel: 'gemini-2.5-flash',
+    description: 'Direct Google AI Studio API with strong reasoning & vision.'
+  },
+  groq: {
+    label: 'Groq',
+    shortLabel: 'Groq',
+    keyUrl: 'https://console.groq.com/keys',
+    keyPlaceholder: 'gsk_...',
+    defaultModel: 'llama-3.3-70b-versatile',
+    description: 'Ultra-fast cloud inference for open-weight models.'
+  }
+};
 
 export const MAX_CONTEXT_TEXT_LENGTH = 16000;
 export const MAX_HISTORY_MESSAGES = 20;
@@ -30,6 +70,11 @@ export const DEFAULT_SETTINGS: AppSettings = {
   theme: 'dark',
   provider: 'openrouter',
   defaultModel: DEFAULT_MODEL_ID,
+  providerModels: {
+    openrouter: DEFAULT_MODEL_ID,
+    gemini: 'gemini-2.5-flash',
+    groq: 'llama-3.3-70b-versatile'
+  },
   ollamaBaseUrl: DEFAULT_OLLAMA_BASE_URL,
   ollamaDefaultModel: '',
   suggestOllamaFallback: true,

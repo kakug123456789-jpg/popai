@@ -20,7 +20,7 @@ export function isOfflineCrisisError(errorMessage?: string, code?: string): bool
   }
 
   const text = errorMessage ?? '';
-  return /network error|unable to reach|fetch failed|rate limit|temporarily unavailable|insufficient.*credits|no openrouter api key|not configured|offline|timed out|ENOTFOUND|ECONNREFUSED/i.test(
+  return /network error|unable to reach|fetch failed|rate limit|quota|temporarily unavailable|insufficient.*credits|no (openrouter|gemini|groq) api key|not configured|offline|timed out|ENOTFOUND|ECONNREFUSED/i.test(
     text
   );
 }

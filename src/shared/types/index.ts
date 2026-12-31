@@ -1,4 +1,5 @@
-export type AIProviderId = 'openrouter' | 'ollama' | 'gemini' | 'groq';
+export type AIProviderId = 'openrouter' | 'gemini' | 'groq' | 'ollama';
+export type CloudProviderId = Exclude<AIProviderId, 'ollama'>;
 export type ViewMode = 'popup' | 'full';
 
 export type ContextSourceType =
@@ -117,6 +118,7 @@ export interface AppSettings {
   theme: 'dark' | 'light';
   provider: AIProviderId;
   defaultModel: string;
+  providerModels?: Partial<Record<AIProviderId, string>>;
   ollamaBaseUrl: string;
   ollamaDefaultModel: string;
   suggestOllamaFallback: boolean;

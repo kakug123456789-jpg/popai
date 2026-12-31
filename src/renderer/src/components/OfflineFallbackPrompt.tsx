@@ -4,6 +4,7 @@ import type { OllamaStatus } from '@shared/types';
 
 interface OfflineFallbackPromptProps {
   reason: string;
+  onlineProviderLabel?: string;
   status: OllamaStatus | null;
   checking: boolean;
   preferredModel: string;
@@ -19,6 +20,7 @@ interface OfflineFallbackPromptProps {
  */
 export function OfflineFallbackPrompt({
   reason,
+  onlineProviderLabel = 'OpenRouter',
   status,
   checking,
   preferredModel,
@@ -121,7 +123,7 @@ export function OfflineFallbackPrompt({
                 border: '1px solid var(--border-subtle)'
               }}
             >
-              Stay on OpenRouter
+              Stay on {onlineProviderLabel}
             </button>
           </div>
         </div>
